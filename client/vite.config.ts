@@ -57,8 +57,8 @@ function checkNativeIslands(): Plugin {
   };
 }
 
-export default defineConfig(async () => ({
-  plugins: [checkNativeIslands(), devProjectFiles(path.resolve(__dirname, "..")), aggregatorLocalIcons(), react(), tailwindcss()],
+const plugins = [checkNativeIslands(), react(), tailwindcss()];
+const shared = defineConfig({
   resolve: {
     alias: {
       "@": path.resolve(__dirname, "./src"),
@@ -124,15 +124,13 @@ export default defineConfig(async () => ({
     },
   },
 
-  // Vite options tailored for Tauri development and only applied in `tauri dev` or `tauri build`
-  //
-  // 1. prevent Vite from obscuring rust errors
   clearScreen: false,
-  // Static build previews must not inherit the development backend proxies.
-  preview: {
-    proxy: {},
-  },
-  // 2. tauri expects a fixed port, fail if that port is not available
+});
+
+const desktop = defineConfig({
+  ...shared,
+  plugins: [devProjectFiles(path.resolve(__dirname, "..")), aggregatorLocalIcons(), ...plugins],
+  preview: { proxy: {} },
   server: {
     port: 1420,
     strictPort: true,
@@ -172,4 +170,32 @@ export default defineConfig(async () => ({
       },
     },
   },
-}));
+});
+
+export default defineConfig(async ({ command, mode }) => {
+  if (mode !== "browser-local") return desktop;
+
+  // Load local HTTP routes only for browser dev/preview, keeping the desktop build independent.
+  const local = { host: "127.0.0.1", port: 18856, strictPort: true };
+  const browserPlugins = [...plugins];
+  if (command === "serve") {
+    const { browserPlugin } = await import(new URL("../port/browser-http.mjs", import.meta.url).href);
+    browserPlugins.unshift(browserPlugin);
+  }
+  return {
+    ...shared,
+    plugins: browserPlugins,
+    build: { ...shared.build, outDir: path.resolve(__dirname, "dist-browser") },
+    preview: local,
+    server: {
+      ...local,
+      fs: {
+        allow: [
+          __dirname,
+          path.resolve(__dirname, "../resource/data"),
+          path.resolve(__dirname, "../web-adapters/remote-io"),
+        ],
+      },
+    },
+  };
+});

@@ -12,6 +12,14 @@
 
 完整构建会重新打包原版 Python、任务和模型，编译 WASM，再生成 client/dist-browser。只更新前端时可执行 node port/build-browser.mjs。分发资源的哈希清单在 client/dist-browser/BUILD-SHA256.txt。
 
+## 在 client 目录开发和预览
+
+首次完成上面的完整构建后，在 client 目录执行 pnpm dev 即可使用 Vite 热更新。开发模式直接读取本地资源，不依赖 dist-browser。修改 Python 源码后需重新运行 python3 ../port/runtime/pack.py，修改 C++ 后需重新编译 WASM。
+
+执行 pnpm build 更新浏览器静态产物，然后执行 pnpm preview 预览。开发、预览和启动器共用 http://127.0.0.1:18856 ，切换前先按 Ctrl+C 停止当前服务。桌面版使用 pnpm dev:desktop 和 pnpm build:desktop。
+
+浏览器负责运行 WASM 和 Python。静态部署需要设置 COOP 和 COEP 响应头。QQ 绑定、推送和部分信息页图标使用现有的本地 HTTP 接口，单独托管静态文件不会提供这些接口。
+
 ## 验证
 
     .venv/bin/python scripts/release.py check

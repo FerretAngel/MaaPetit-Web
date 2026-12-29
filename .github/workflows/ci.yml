@@ -195,7 +195,7 @@ jobs:
       - name: Install client dependencies
         run: pnpm install --frozen-lockfile
       - name: Typecheck and build frontend
-        run: pnpm run build
+        run: pnpm run build:desktop
       - name: Run frontend unit tests
         run: pnpm test
 
