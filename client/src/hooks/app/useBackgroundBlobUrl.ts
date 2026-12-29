@@ -1,3 +1,4 @@
+import { hostFetch } from '@/browser-host/hostFetch';
 import { useState, useEffect, useRef } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { loggers } from '@/utils/logger';
@@ -40,7 +41,7 @@ export function useBackgroundBlobUrl(bindings: AppBindings) {
           ext = backgroundImage.split('.').pop()?.toLowerCase() || 'png';
         } else {
           const suffix = /^[a-f0-9]{64}\.\w+$/i.test(backgroundImage) ? `?name=${backgroundImage}` : '';
-          const resp = await fetch(`${getApiBase()}/background-image${suffix}`, {
+          const resp = await hostFetch(`${getApiBase()}/background-image${suffix}`, {
             signal: request.signal,
           });
           if (!resp.ok) throw new Error(`HTTP ${resp.status}`);

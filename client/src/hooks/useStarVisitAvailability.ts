@@ -1,3 +1,4 @@
+import { isBrowserHost } from '@/browser-host/mode';
 import { useMemo } from 'react';
 import { getStarVisitAvailability, useStarVisitStore, type StarVisitAvailability } from '@/services/starVisitService';
 import { useAppStore } from '@/stores/appStore';
@@ -16,7 +17,7 @@ export function useStarVisitAvailability(): StarVisitAvailability {
   const visitPhase = useStarVisitStore((state) => state.phase);
   return useMemo(
     () => getStarVisitAvailability({
-      isDesktopRuntime, backendOS, projectInterface, preferredControllerName, hasRunningInstance, visitPhase,
+      isDesktopRuntime, browserLocal: isBrowserHost(), backendOS, projectInterface, preferredControllerName, hasRunningInstance, visitPhase,
     }),
     [isDesktopRuntime, backendOS, projectInterface, preferredControllerName, hasRunningInstance, visitPhase],
   );

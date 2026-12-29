@@ -1,3 +1,4 @@
+import { isBrowserProcessTask } from '@/browser-host/mode';
 import { TaskGameLanguageNotice } from '@/components/ui/GameLanguageNotice';
 import { FloatingScroll } from '@/components/ui/FloatingScroll';
 import { SearchInput } from '@/components/ui/SearchInput';
@@ -302,13 +303,15 @@ export function AddTaskPanel({ desktopMode = false, onDone }: AddTaskPanelProps 
 
     const isBackgroundIncompatible = !isTaskBackgroundAllowed(task.name, isBackgroundMode);
 
+    const processUnavailable = isBrowserProcessTask(task.name);
     const isIncompatible =
-      isControllerIncompatible || isResourceIncompatible || isBackgroundIncompatible;
+      processUnavailable || isControllerIncompatible || isResourceIncompatible || isBackgroundIncompatible;
 
     let reason = '';
     const hints: string[] = [];
     if (isIncompatible) {
       const reasons: string[] = [];
+      if (processUnavailable) reasons.push('浏览器无法启动或关闭远端 Windows 进程');
       if (isControllerIncompatible) {
         reasons.push(t('taskItem.incompatibleController'));
         if (task.controller && task.controller.length > 0) {

@@ -1,3 +1,4 @@
+import { isBrowserHost } from '@/browser-host/mode';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useInstrumentSound } from './useInstrumentSound';
 import { MAX_SCALE_FILE_BYTES, REFERENCE_PITCHES } from '@/utils/music/instrumentSound';
@@ -51,7 +52,7 @@ export function MusicAutoPlayPanel({
   const [fixed, setFixed] = useState(false);
   const [voice, setVoice] = useState<'auto' | 'upper' | 'lower'>('auto');
   const recorderPitches = fixed ? sound.bank?.pitches ?? REFERENCE_PITCHES : undefined;
-  const available = isTauri() && isWindowsOS();
+  const available = isBrowserHost() || (isTauri() && isWindowsOS());
   const playback = useMemo(
     () => (plan ? buildInstrumentPlayback(plan, { instrument, rhythm, recorderPitches, voice }) : null),
     [plan, instrument, rhythm, recorderPitches, voice],

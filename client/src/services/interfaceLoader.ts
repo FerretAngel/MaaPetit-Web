@@ -1,3 +1,4 @@
+import { isBrowserHost, projectRoot } from '@/browser-host/mode';
 import { invoke } from '@tauri-apps/api/core';
 import type {
   ProjectInterface,
@@ -432,6 +433,14 @@ function getDirectoryFromPath(filePath: string): string {
  * 浏览器环境：从 HTTP 根路径加载（需要 public/interface.json），basePath 为空
  */
 export async function autoLoadInterface(): Promise<LoadResult> {
+  if (isBrowserHost()) {
+    const pi = await loadInterfaceFromHttp(projectRoot + '/interface.json');
+    await processImports(pi, projectRoot, false);
+    // The remote I/O adapter implements the original Windows task profile,
+    // irrespective of the browser host OS. Preserve the original schema.
+    const translations = await loadTranslationsFromHttp(pi, projectRoot);
+    return { interface: pi, translations, basePath: projectRoot, dataPath: '/workspace', backendOS: 'browser' };
+  }
   // interface.json 的路径（将来可配置）
   const interfacePath = 'interface.json';
   // 相对 basePath（interface.json 所在目录的相对路径部分）

@@ -1,3 +1,5 @@
+import { prepareAudio } from '@/browser-host/audio';
+import { isBrowserHost, isBrowserProcessTask } from '@/browser-host/mode';
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 import { flushSaveConfigAsync, useAppStore } from '@/stores/appStore';
@@ -257,6 +259,7 @@ export function useToolbarTaskStart(
    */
   const startTasksForInstance = useCallback(
     async (targetInstance: Instance, options?: TaskStartOptions): Promise<StartOutcome> => {
+      if (isBrowserHost()) void prepareAudio();
       const { onPhaseChange, startFromTaskId, singleTaskId } = options || {};
       const targetId = targetInstance.id;
       const targetTasks = targetInstance.selectedTasks || [];
@@ -319,7 +322,7 @@ export function useToolbarTaskStart(
       const compatibleTasks = tasksToRun.filter((t) => {
         const taskDef = resolveCompatTaskDef(projectInterface, t.taskName);
         return (
-          isTaskCompatible(taskDef, controllerName, resourceName) &&
+          !isBrowserProcessTask(t.taskName) && isTaskCompatible(taskDef, controllerName, resourceName) &&
           isTaskBackgroundAllowed(t.taskName, backgroundMode)
         );
       });
@@ -442,7 +445,7 @@ export function useToolbarTaskStart(
       // Portal permissions, custom controllers and MXU-only entries still need
       // interactive discovery or client-defined overrides.
       const useSavedPlan =
-        (controller.type === 'Win32' ||
+        !isBrowserHost() && (controller.type === 'Win32' ||
           (controller.type === 'Linux' && controller.linux?.pipewire_source === 'Gamescope')) &&
         compatibleTasks.every(task =>
           !getMxuSpecialTask(task.taskName) &&
@@ -452,7 +455,7 @@ export function useToolbarTaskStart(
       // 只有依赖 Windows 交互式桌面的实际控制器才受锁屏限制。
       // ADB、Linux 和 PlayCover 均可在锁屏时运行。
       if (
-        !useSavedPlan && requiresUnlockedWorkstation(controller.type) &&
+        !isBrowserHost() && !useSavedPlan && requiresUnlockedWorkstation(controller.type) &&
         (await maaService.isWorkstationLocked())
       ) {
         return failStart(t('taskList.autoConnect.workstationLocked'));
@@ -842,6 +845,7 @@ export function useToolbarTaskStart(
 
         // 如果未连接（或需要重连），尝试自动连接
         if (!isTargetConnected || needsReconnect) {
+          if (isBrowserHost()) return failStart('请先在连接设置连接 CrossDesk 设备');
           const controllerType = controller?.type;
 
           await ensureMaaInitialized();

@@ -1,3 +1,5 @@
+import { isBrowserHost } from '@/browser-host/mode';
+import { CrossDeskConnectionPanel } from '@/browser-host/CrossDeskConnectionPanel';
 import { DisclosureChevron } from '@/components/ui/Disclosure';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
@@ -25,7 +27,11 @@ export interface ConnectionPanelProps {
   panelId?: string | null;
 }
 
-export function ConnectionPanel({
+export function ConnectionPanel(props: ConnectionPanelProps = {}) {
+  return isBrowserHost() ? <CrossDeskConnectionPanel {...props} /> : <NativeConnectionPanel {...props} />;
+}
+
+function NativeConnectionPanel({
   portalTarget,
   headless = false,
   forceExpanded = false,

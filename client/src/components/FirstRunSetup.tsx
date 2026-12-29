@@ -1,3 +1,5 @@
+import { isBrowserHost } from '@/browser-host/mode';
+import { CrossDeskConnectionPanel } from '@/browser-host/CrossDeskConnectionPanel';
 import { TitleBar } from './TitleBar';
 import { buildInitialPresetSelection, getStarterPresets } from '@/utils/starterPresets';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -186,7 +188,7 @@ export function FirstRunSetup() {
 
   useEffect(() => {
     // Linux 上没有 Win32 窗口可扫，触发扫描只会拿到空列表并刷一条无意义请求。
-    if (linuxConnectStep) return;
+    if (linuxConnectStep || isBrowserHost()) return;
     if (step === 'connect' && detectedWindows.length === 0) {
       void scanWindows();
     }
@@ -253,6 +255,10 @@ export function FirstRunSetup() {
     const afterState = useAppStore.getState();
     return afterState.instances.find((item) => item.id === createdIds[0]) ?? afterState.instances[0] ?? null;
   }, [langKey, newUser, presets, selectedPresets, skipPresetSelection, t]);
+
+  useEffect(() => {
+    if (step === 'connect' && isBrowserHost()) ensureStarterInstances();
+  }, [step, ensureStarterInstances]);
 
   const finish = useCallback(
     (applyPresets = true) => {
@@ -333,6 +339,7 @@ export function FirstRunSetup() {
   const stepLabels = steps.map((s) => {
     if (s === 'notice') return t('firstRun.stepNotice');
     if (s === 'presets') return t('firstRun.stepSelectPresets', '选择初始自动流');
+    if (s === 'connect' && isBrowserHost()) return '连接 CrossDesk';
     return t('firstRun.stepConnectWindow', '检测并连接窗口');
   });
   const currentStepIdx = Math.max(0, steps.indexOf(step));
@@ -436,7 +443,7 @@ export function FirstRunSetup() {
                         {t('firstRun.welcomeTitle', '欢迎使用 MaaPetit')}
                       </h1>
                       <p className="text-body text-text-secondary mt-0.5 max-w-[420px]">
-                        {t('firstRun.welcomeSubtitle', {
+                        {isBrowserHost() ? '通过 CrossDesk 连接运行《星布谷地》的电脑，在浏览器中管理自动流和种植计划。' : t('firstRun.welcomeSubtitle', {
                           count: stepLabels.length,
                           defaultValue: `《星布谷地》桌面自动化与种植规划伴侣，完成 ${stepLabels.length} 步即可开始日常挂机。`,
                         })}
@@ -579,7 +586,13 @@ export function FirstRunSetup() {
             )}
 
             {/* Step 3: Detect & Connect Window (01c) */}
-            {step === 'connect' && linuxConnectStep && (
+            {step === 'connect' && isBrowserHost() && (
+              <>
+                <div><h1 id="first-run-title" className="text-title leading-tight font-semibold text-text-primary">连接 CrossDesk</h1><p className="text-body text-text-secondary mt-1">连接已安装 CrossDesk 的远端 Windows 设备，或进入主界面后再连接。</p></div>
+                <CrossDeskConnectionPanel forceExpanded panelId={null} />
+              </>
+            )}
+            {step === 'connect' && !isBrowserHost() && linuxConnectStep && (
               <>
                 <div>
                   <h1
@@ -655,7 +668,7 @@ export function FirstRunSetup() {
             )}
 
             {/* Step 3 (Windows / macOS)：窗口枚举 */}
-            {step === 'connect' && !linuxConnectStep && (
+            {step === 'connect' && !isBrowserHost() && !linuxConnectStep && (
               <>
                 <div>
                   <h1
@@ -852,7 +865,9 @@ export function FirstRunSetup() {
                   {t('firstRun.prev')}
                 </button>
                 <div className="flex items-center gap-2">
-                  {linuxConnectStep ? (
+                  {isBrowserHost() ? (
+                    <button type="button" onClick={() => finish(true)} className="mp-btn mp-btn-primary px-[22px]">进入主界面</button>
+                  ) : linuxConnectStep ? (
                     // Linux 无法在这一步完成连接，只有一个诚实的出口：进主界面自己连。
                     <button
                       type="button"

@@ -1,0 +1,134 @@
+--- a/control.js
++++ b/control.js
+@@ -360,6 +360,7 @@
+       this.invertWheel = false;
+       this.autoKeyboard = false;
+       this.supportsTextFocus = false;
++      this.supportsRelativeMouse = null;
+       this.focusSequence = 0;
+       this.focusPress = null;
+       this.pendingFocus = null;
+@@ -455,11 +456,14 @@
+         this.constrainViewport();
+         this.virtualMouse.layout();
+       });
+-      this.bindPointerLockEvents();
+-      this.bindPointerListeners();
+-      this.bindKeyboardListeners();
+-      this.setupVirtualMouse();
+-      this.setupVirtualKeyboard();
++      // Embedded callers own ordinary input; avoid a second independent keyboard/pointer listener.
++      if (!window.CROSSDESK_CONFIG?.thinEmbedded) {
++        this.bindPointerLockEvents();
++        this.bindPointerListeners();
++        this.bindKeyboardListeners();
++        this.setupVirtualMouse();
++        this.setupVirtualKeyboard();
++      }
+     }
+ 
+     setViewOnly(enabled) {
+@@ -475,6 +479,8 @@
+ 
+     setDataChannel(channel) {
+       if (channel !== this.dataChannel) {
++        window.ThinCrossDeskBeforeChannelChange?.(this.dataChannel, channel);
++        this.supportsRelativeMouse = null;
+         this.cancelLocalInput();
+         this.resetZoom();
+         this.state.normalizedPos = { x: 0.5, y: 0.5 };
+--- a/display_resolutions.js
++++ b/display_resolutions.js
+@@ -98,7 +98,7 @@
+       // preferences once and applies them before allowing screen capture.
+       this.advertised = this.send({ type: 3, host_info: {
+         host_name: "Web 浏览器", display_num: 0, displays: [], platform: "unknown",
+-        preferred_display_resolutions: this.store.load(),
++        preferred_display_resolutions: window.CROSSDESK_CONFIG?.thinEmbedded ? [] : this.store.load(),
+       } });
+     }
+     clearTimer() {
+--- a/index.html
++++ b/index.html
+@@ -83,11 +83,11 @@
+ 
+     <link rel="stylesheet" href="file_manager.css?v=2026.12.18.1">
+     <link rel="stylesheet" href="styles.css?v=2026.12.18.1" />
+-    <script src="sponsors.js?v=2026.12.18.1" defer></script>
++    <script src="thin-config.js"></script>
+     <script
+       src="vendor/adapter-9.0.1.min.js"
+       onload="console.info('[CrossDesk] Loaded WebRTC adapter from local: vendor/adapter-9.0.1.min.js');"
+-      onerror="console.warn('[CrossDesk] Failed to load local WebRTC adapter. Falling back to pinned CDN version.');(function(){var s=document.createElement('script');s.src='https://cdn.jsdelivr.net/npm/webrtc-adapter@9.0.1/out/adapter.min.js';s.onload=function(){console.warn('[CrossDesk] Loaded WebRTC adapter from CDN fallback: https://cdn.jsdelivr.net/npm/webrtc-adapter@9.0.1/out/adapter.min.js');};s.onerror=function(){console.error('[CrossDesk] Failed to load WebRTC adapter from both local and CDN fallback.');};document.head.appendChild(s);}());"
++      onerror="console.error('[CrossDesk] Local WebRTC adapter missing');"
+     ></script>
+   </head>
+   <body>
+@@ -445,13 +445,9 @@
+ 
+     <script src="control.js?v=2026.12.18.1"></script>
+     <script src="turn_credentials.js?v=2026.12.18.1"></script>
+-    <script src="file_download.js?v=2026.12.18.1"></script>
+-    <script src="file_browser.js?v=2026.12.18.1"></script>
+-    <script src="file_transfer.js?v=2026.12.18.1"></script>
+-    <script src="file_manager.js?v=2026.12.18.1"></script>
+-    <script src="clipboard.js?v=2026.12.18.1"></script>
+     <script src="display_resolutions.js?v=2026.12.18.1"></script>
+     <script src="web_client.js?v=2026.12.18.1"></script>
+     <script src="session_controls.js?v=2026.12.18.1"></script>
++    <script src="thin-bridge.js"></script>
+   </body>
+ </html>
+--- a/web_client.js
++++ b/web_client.js
+@@ -51,6 +51,8 @@
+   interactionGuardScope: "video", // "video" | "global" | "none"
+ };
+ const CONFIG = Object.assign({}, DEFAULT_CONFIG, window.CROSSDESK_CONFIG || {});
++// No signaling until the embedding owner explicitly connects.
++let thinConnectRequested = !CONFIG.thinEmbedded;
+ 
+ const control = window.CrossDeskControl;
+ const iceConfig = window.CrossDeskTurnCredentials;
+@@ -959,6 +961,7 @@
+ }
+ 
+ function connectSignaling(isReconnect = false) {
++  if (!thinConnectRequested) return;
+   stopHeartbeat();
+   isLoggedIn = false;
+   joinDeliveryEnabled = false;
+@@ -1045,7 +1048,7 @@
+ }
+ 
+ function scheduleReconnect(reason = "unknown") {
+-  if (reconnectTimer || loginRejected) return;
++  if (!thinConnectRequested || reconnectTimer || loginRejected) return;
+ 
+   stopHeartbeat();
+ 
+@@ -1557,6 +1560,8 @@
+       const message = JSON.parse(data);
+       if (message?.type === 3) {
+         control.supportsTextFocus = message.host_info?.supports_text_focus === true;
++        control.supportsRelativeMouse = typeof message.host_info?.supports_relative_mouse === "boolean"
++          ? message.host_info.supports_relative_mouse : null;
+         window.CrossDeskSessionControls?.updateMouse?.();
+       }
+       if (message?.type === 8) control.receiveCursorState(message.cursor_state);
+@@ -1664,6 +1669,7 @@
+ }
+ 
+ function connect() {
++  if (!thinConnectRequested) return;
+   if (!elements.connectBtn || !elements.disconnectBtn || !elements.media) return;
+   if (isConnectionSessionActive) return;
+   if (!validateConnectionForm()) {
+@@ -1859,6 +1865,7 @@
+ }
+ 
+ function setDisplayId() {
++  window.ThinCrossDeskBeforeDisplayChange?.();
+   if (!elements.displaySelect) return;
+   const raw = elements.displaySelect.value.trim();
+   if (!raw) {

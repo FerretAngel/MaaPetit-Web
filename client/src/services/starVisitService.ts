@@ -1,3 +1,4 @@
+import { isBrowserHost } from '@/browser-host/mode';
 import { create } from 'zustand';
 import { toast } from 'sonner';
 import i18n, { getInterfaceLangKey } from '@/i18n';
@@ -112,6 +113,7 @@ export function resolveStarVisitController(
 
 export interface StarVisitAvailabilityInput {
   isDesktopRuntime: boolean;
+  browserLocal?: boolean;
   backendOS: string | null;
   projectInterface: ProjectInterface | null;
   preferredControllerName?: string;
@@ -122,10 +124,10 @@ export interface StarVisitAvailabilityInput {
 export function getStarVisitAvailability(
   input: StarVisitAvailabilityInput,
 ): StarVisitAvailability {
-  if (!input.isDesktopRuntime) {
+  if (!input.isDesktopRuntime && !input.browserLocal) {
     return { available: false, reason: 'desktop_only' };
   }
-  if (input.backendOS && !isWindowsOS(input.backendOS)) {
+  if (!input.browserLocal && input.backendOS && !isWindowsOS(input.backendOS)) {
     return { available: false, reason: 'platform_unsupported' };
   }
   if (!input.projectInterface) {
@@ -270,6 +272,7 @@ async function runOneClickStarVisit(
 
     const availability = getStarVisitAvailability({
       isDesktopRuntime: isTauri(),
+      browserLocal: isBrowserHost(),
       backendOS: state.backendOS,
       projectInterface: state.projectInterface,
       preferredControllerName: preferredName || activeInstance?.controllerName,

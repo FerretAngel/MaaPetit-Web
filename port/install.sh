@@ -1,0 +1,57 @@
+#!/bin/bash
+# Restore the browser build dependencies inside this checkout on Apple Silicon.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+export UV_PYTHON_INSTALL_DIR="$PWD/.local/python" UV_LINK_MODE=copy
+export PATH="$PWD/.local/tools/bin:$PATH"
+native="$PWD/.local/native"
+sdk="$native/toolchain/emsdk"
+tools="$native/toolchain/utilenv"
+headers="$native/framework-wasm/headers"
+deps="$native/stage2-framework-engine/deps"
+
+if ! command -v uv >/dev/null; then
+  python3 -m pip install --target .local/tools uv==0.14.0
+fi
+uv sync --frozen
+pnpm --dir client install --frozen-lockfile
+npm ci --prefix port
+npm ci --prefix port/engine
+mkdir -p .local/pyodide "$deps" "$headers"
+while read -r sha name; do
+  if [[ ! -f .local/pyodide/$name ]]; then
+    curl -fsSL --retry 3 "https://cdn.jsdelivr.net/pyodide/v0.26.4/full/$name" -o ".local/pyodide/$name.part"
+    echo "$sha  .local/pyodide/$name.part" | shasum -a 256 --check
+    mv ".local/pyodide/$name.part" ".local/pyodide/$name"
+  fi
+done < port/runtime/pyodide.sha256
+(cd .local/pyodide && shasum -a 256 --check ../../port/runtime/pyodide.sha256)
+
+if [[ ! -x "$tools/bin/ninja" || ! -x "$tools/cmake/data/bin/cmake" ]]; then
+  uv pip install --target "$tools" cmake==4.5.2 ninja==1.13.2
+fi
+if [[ ! -f "$sdk/.emscripten" ]]; then
+  mkdir -p "$sdk"
+  curl -fsSL --retry 3 https://codeload.github.com/emscripten-core/emsdk/tar.gz/8a318c8b9a41a21936328f0fdff3498d46b7b518 |
+    tar -xz -C "$sdk" --strip-components=1
+  "$sdk/emsdk" install 7.0.5
+  "$sdk/emsdk" activate 7.0.5
+fi
+if [[ ! -d "$headers/vcpkg/installed/maa-arm64-osx/include/boost" ]]; then
+  archive="$headers/MaaDeps.tar.xz"
+  curl -fsSL --retry 3 https://github.com/MaaXYZ/MaaDeps/releases/download/v2.12.6/MaaDeps-arm64-osx-devel.tar.xz -o "$archive"
+  echo "f4ce5b35a0827178d128bf65f053c0a16e0163038a700d752de9b4e02966db1f  $archive" | shasum -a 256 --check
+  tar -xJf "$archive" -C "$headers" ./vcpkg/installed/maa-arm64-osx/include/{boost,eigen3}
+  rm "$archive"
+fi
+if [[ ! -f "$deps/opencv-src/CMakeLists.txt" ]]; then
+  mkdir -p "$deps/opencv-src"
+  curl -fsSL --retry 3 https://codeload.github.com/opencv/opencv/tar.gz/49486f61fb25722cbcf586b7f4320921d46fb38e |
+    tar -xz -C "$deps/opencv-src" --strip-components=1
+fi
+if ! grep -q '#include <iterator>' "$deps/opencv-src/modules/calib3d/src/stereo_geom.cpp"; then
+  patch -d "$deps/opencv-src" -p1 < port/engine/scripts/opencv-4.12-emscripten-libcxx24-iterator.patch
+fi
+if [[ ! -f "$deps/opencv-install/lib/libopencv_core.a" ]]; then
+  port/engine/scripts/build-opencv.sh
+fi

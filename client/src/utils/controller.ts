@@ -1,3 +1,5 @@
+import { isBrowserHost } from '@/browser-host/mode';
+import { remoteController } from '../../../web-adapters/remote-io';
 import type { ControllerItem, ControllerType, SavedDeviceInfo } from '@/types/interface';
 import type { AdbDevice, ControllerConfig, GamescopeInstance } from '@/types/maa';
 import { maaService } from '@/services/maaService';
@@ -149,7 +151,7 @@ const WORKSTATION_UNLOCK_REQUIREMENT: Record<ControllerType, boolean> = {
 /** Whether the controller depends on the interactive Windows desktop. */
 export function requiresUnlockedWorkstation(controllerType: ControllerType): boolean {
   // Fail closed for unexpected runtime values loaded from interface.json.
-  return WORKSTATION_UNLOCK_REQUIREMENT[controllerType] ?? true;
+  return !isBrowserHost() && (WORKSTATION_UNLOCK_REQUIREMENT[controllerType] ?? true);
 }
 
 /** Linux 控制器发现需求描述。 */
@@ -324,6 +326,11 @@ export async function connectPreferredController(
   hdrOptions?: { mode?: 'auto' | 'force' | 'off'; brightness?: number },
   options?: { quiet?: boolean },
 ): Promise<PreferredControllerConnection | null> {
+  if (isBrowserHost()) {
+    return remoteController.getState().connected
+      ? { config: { type: 'CrossDeskBrowser', display_short_side: controller.display_short_side }, deviceName: 'CrossDesk', targetType: 'device' }
+      : null;
+  }
   if (isDesktopWindowControllerType(controller.type)) {
     const { classRegex, titleRegex } = getDesktopWindowFilters(controller);
     const windows = await maaService.findWin32Windows(classRegex, titleRegex, options?.quiet);

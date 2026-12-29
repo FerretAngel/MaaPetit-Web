@@ -1,3 +1,4 @@
+import { isBrowserHost } from '@/browser-host/mode';
 import { MAX_NOTIFICATION_CHANNELS } from '@/utils/notificationConfig';
 import { useSettingMatch } from '@/components/settings/settingFilter';
 import { ActionMenu } from '../ui/ActionMenu';
@@ -225,7 +226,7 @@ export function NotificationSection() {
       : inspectChannel(config);
     const duplicate = duplicates.has(config.id);
     const configured = !duplicate && !issue;
-    const active = desktop && delivery.enable && configured && !channelLocked && config.enabled !== false;
+    const active = (desktop || (isBrowserHost() && config.type === 'qqBot')) && delivery.enable && configured && !channelLocked && config.enabled !== false;
     const subtitle = summary ?? (configured ? t('notification.channelConfigured') : undefined);
     return { config, label, summary: subtitle, channelLocked, configured, issue, active, duplicate };
   });
@@ -235,7 +236,7 @@ export function NotificationSection() {
 
   return (
     <section id="section-notification" className="mp-set-section-compact space-y-3">
-      {show() && !desktop && <p className="text-xs text-text-secondary">{t('notification.hiddenFields')}</p>}
+      {show() && !desktop && <p className="text-xs text-text-secondary">{isBrowserHost() ? 'QQ 机器人支持扫码或 BotKey 绑定。任务结束时请保持本地服务和此页面运行。' : t('notification.hiddenFields')}</p>}
       <h2 className="text-base font-bold text-text-primary">{t('settings.nav.notification')}</h2>
       <div hidden={!show('notification.enable')} className="mp-card">
         <div className="mp-set-row">
@@ -255,7 +256,7 @@ export function NotificationSection() {
         </div>
       </div>
       <div hidden={!show('notification.enable')} className="space-y-1 text-xs leading-5 text-text-secondary empty:hidden" role="status">
-        {delivery.enable && <p className="font-medium text-text-primary">{!desktop ? t('notification.desktopStatus')
+        {delivery.enable && <p className="font-medium text-text-primary">{!desktop && !isBrowserHost() ? t('notification.desktopStatus')
           : receivers.length ? t('notification.receivers', { names: receivers.join(' · ') })
           : t('notification.noTargets')}</p>}
         {desktop && weixin.problem && <p className="text-warning">ClawBot · {t(`notification.${weixin.problem}`)}</p>}

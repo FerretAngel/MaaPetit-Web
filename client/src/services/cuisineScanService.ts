@@ -1,3 +1,4 @@
+import { isBrowserHost } from '@/browser-host/mode';
 /**
  * Start the agent's cooking scans from the workbench, without touching the user's task queue.
  *
@@ -67,12 +68,12 @@ export const useCuisineScan = create<CuisineScanState>((set) => ({
 
 /** The scan drives the game window on this computer, so only the desktop client can start it. */
 export function cuisineScanAvailable(): boolean {
-  return isTauri();
+  return isTauri() || isBrowserHost();
 }
 
 // The serving picker uses the Win32 foreground wheel under the pointer.
 export function dishScanAvailable(): boolean {
-  return cuisineScanAvailable() && isWindowsOS();
+  return isBrowserHost() || (cuisineScanAvailable() && isWindowsOS());
 }
 
 export function stopCuisineScan(): void {
@@ -163,9 +164,9 @@ async function startScan(kind: CuisineScanKind, params: Record<string, unknown> 
     }
     let completed = false;
     async function readProgress() {
-      const { readTextFile } = await import('@tauri-apps/plugin-fs');
-      const path = joinPath(await getConfigDir(), 'glenn-food-progress.json');
-      const raw = await readTextFile(path).catch(() => '');
+      const raw = isBrowserHost()
+        ? await import('@/browser-host/host').then(m=>m.readBrowserDataText('config/glenn-food-progress.json')).catch(()=>'')
+        : await import('@tauri-apps/plugin-fs').then(async ({ readTextFile }) => readTextFile(joinPath(await getConfigDir(), 'glenn-food-progress.json'))).catch(()=>'');
       if (!raw) return;
       const state = JSON.parse(raw);
       if (state?.request === params.request) return state;

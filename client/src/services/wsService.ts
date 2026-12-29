@@ -1,3 +1,5 @@
+import { isBrowserHost } from '@/browser-host/mode';
+import { subscribeHostEvents } from '@/browser-host/events';
 /**
  * WebSocket 服务
  *
@@ -86,6 +88,7 @@ let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
 let reconnectDelay = 1000;
 let stopped = false;
 let active = false;
+let unsubscribeLocal: (() => void) | undefined;
 
 const maaCallbackHandlers = new Set<MaaCallbackHandler>();
 const agentOutputHandlers = new Set<AgentOutputHandler>();
@@ -214,6 +217,10 @@ function onMessage(event: MessageEvent) {
     return;
   }
 
+  dispatchMessage(msg);
+}
+
+function dispatchMessage(msg: WsMessage) {
   switch (msg.type) {
     case 'maa-callback':
       safeInvoke(
@@ -261,6 +268,10 @@ function onMessage(event: MessageEvent) {
 
 /** 建立 WebSocket 连接（幂等：已连接则忽略）*/
 export function connect(): void {
+  if (isBrowserHost()) {
+    if (!unsubscribeLocal) unsubscribeLocal = subscribeHostEvents(dispatchMessage);
+    active = true; stopped = false; notifyConnectionStatus(true); return;
+  }
   if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) {
     return;
   }
@@ -289,6 +300,7 @@ export function connect(): void {
 
 /** 主动断开并停止自动重连 */
 export function disconnect(): void {
+  unsubscribeLocal?.(); unsubscribeLocal = undefined;
   stopped = true;
   active = false;
   currentlyConnected = false;
@@ -309,7 +321,7 @@ export function disconnect(): void {
 
 /** 返回当前连接状态 */
 export function isConnected(): boolean {
-  return ws?.readyState === WebSocket.OPEN;
+  return isBrowserHost() ? currentlyConnected : ws?.readyState === WebSocket.OPEN;
 }
 
 /**

@@ -1,0 +1,18 @@
+{
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "prettier": "^3.10.3",
+    "qrcode": "^1.5.4",
+    "ws": "^8.23.4"
+  },
+  "devDependencies": {
+    "playwright-core": "1.66.1"
+  },
+  "scripts": {
+    "build": "cd .. && python3 port/runtime/pack.py && npm --prefix port/engine run build && node port/build-browser.mjs",
+    "start": "node serve-browser.mjs",
+    "test": "bash test.sh",
+    "test:browser": "node --test browser.test.mjs"
+  }
+}

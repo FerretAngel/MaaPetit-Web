@@ -1,0 +1,2 @@
+{"label": "OCR_FULL", "count": 18, "identicalText": 18, "identicalBox": 18, "maxScoreAbs": 2.000000000002e-06, "meanScoreAbs": 3.333333333336667e-07}
+{"label": "OCR_LINE", "count": 1, "identicalText": 1, "identicalBox": 1, "maxScoreAbs": 0.0, "meanScoreAbs": 0.0}

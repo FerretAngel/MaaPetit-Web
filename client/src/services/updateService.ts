@@ -1,3 +1,4 @@
+import { hostFetch } from '@/browser-host/hostFetch';
 // MirrorChyan / GitHub 更新检查服务
 // API 文档: https://github.com/MirrorChyan/docs
 
@@ -1524,7 +1525,7 @@ export async function loadLocalChangelog(): Promise<string> {
   if (isTauri()) {
     return await invoke<string>('read_local_file', { filename: 'CHANGELOG.md' });
   }
-  const response = await fetch(`${getApiBase()}/local-file?path=CHANGELOG.md`);
+  const response = await hostFetch(`${getApiBase()}/local-file?path=CHANGELOG.md`);
   if (!response.ok) {
     throw new Error(`HTTP ${response.status}`);
   }

@@ -59,7 +59,7 @@ INLINE_PATH_ALLOWLIST_BY_FILE = {
 }
 _PRUNE_WALK_DIRS = frozenset({
     "node_modules", "target", "dist", ".venv", "venv", "__pycache__", ".git",
-    ".build", "artifacts",
+    ".build", "artifacts", ".local", "dist-browser",
 })
 _DEPRECATED_MCP_SHIM = "ai/mcp_server.py"
 _DEPRECATED_MCP_SHIM_CORE_RE = re.compile(

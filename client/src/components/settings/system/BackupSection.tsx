@@ -1,3 +1,5 @@
+import { isBrowserHost } from '@/browser-host/mode';
+import { LegacyDataRestore } from '@/browser-host/LegacyDataRestore';
 import { useTranslation } from 'react-i18next';
 import { ConfigTransfer } from './ConfigTransfer';
 
@@ -7,6 +9,7 @@ export function BackupSection() {
     <section id="section-backup" className="space-y-4">
       <h2 className="text-base font-bold text-text-primary">{t('settings.nav.backup')}</h2>
       <ConfigTransfer />
+      {isBrowserHost() && <LegacyDataRestore />}
     </section>
   );
 }

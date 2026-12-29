@@ -1,3 +1,5 @@
+import { hostFetch } from '@/browser-host/hostFetch';
+import { isBrowserHost } from '@/browser-host/mode';
 import { checkTransport } from './credentialTransport';
 
 /**
@@ -18,6 +20,7 @@ export function setBackendPort(port: number): void {
 }
 
 export function getApiBase(): string {
+  if (isBrowserHost()) return '/api';
   // 已探测到后端直连端口：优先使用绝对 URL。
   // 这是 tauri 生产模式的关键路径 —— tauri://localhost 下相对路径 /api 会 404
   // （tauri 不代理 /api 到后端端口），只有浏览器 dev 模式（Vite proxy）相对路径才可用。
@@ -62,7 +65,7 @@ export class ApiGetError extends Error {
  */
 export async function apiGet<T>(path: string): Promise<T> {
   const url = `${getApiBase()}${path}`;
-  const resp = await fetch(url);
+  const resp = await hostFetch(url);
   if (!resp.ok) {
     // Access revocation must not wait for the response body to finish streaming.
     if (resp.status === 401 || resp.status === 403) {
@@ -81,7 +84,7 @@ export async function apiGet<T>(path: string): Promise<T> {
 export async function apiPut<T>(path: string, body: unknown): Promise<T> {
   checkTransport(path, body);
   const url = `${getApiBase()}${path}`;
-  const resp = await fetch(url, {
+  const resp = await hostFetch(url, {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
@@ -107,7 +110,7 @@ export async function apiPut<T>(path: string, body: unknown): Promise<T> {
 export async function apiPost<T>(path: string, body?: unknown): Promise<T> {
   checkTransport(path, body);
   const url = `${getApiBase()}${path}`;
-  const resp = await fetch(url, {
+  const resp = await hostFetch(url, {
     method: 'POST',
     headers: body ? { 'Content-Type': 'application/json' } : {},
     body: body ? JSON.stringify(body) : undefined,
@@ -126,7 +129,7 @@ export async function apiPost<T>(path: string, body?: unknown): Promise<T> {
  */
 export async function apiDelete(path: string): Promise<void> {
   const url = `${getApiBase()}${path}`;
-  const resp = await fetch(url, { method: 'DELETE' });
+  const resp = await hostFetch(url, { method: 'DELETE' });
   if (!resp.ok) {
     const text = await resp.text().catch(() => resp.statusText);
     throw new Error(`API DELETE ${path} failed (${resp.status}): ${text}`);

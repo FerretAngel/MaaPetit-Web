@@ -1,3 +1,4 @@
+import { isBrowserHost } from '@/browser-host/mode';
 import { useEffect, useRef, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useAppStore } from '@/stores/appStore';
@@ -126,8 +127,8 @@ export function OnboardingOverlay() {
           {
             element: connectAnchor,
             popover: {
-              title: t('onboarding.title', '连接游戏窗口'),
-              description: t('onboarding.desktopMessage'),
+              title: isBrowserHost() ? '连接 CrossDesk' : t('onboarding.title', '连接游戏窗口'),
+              description: isBrowserHost() ? '展开连接面板，点击「官网下载 CrossDesk」。在游戏电脑上打开客户端，将设备 ID 和连接密码填入这里。' : t('onboarding.desktopMessage'),
               side: 'top',
               align: 'start',
               showButtons: ['next'],
@@ -241,8 +242,8 @@ export function OnboardingOverlay() {
           {
             element: connectAnchor,
             popover: {
-              title: t('onboarding.title'),
-              description: t('onboarding.message'),
+              title: isBrowserHost() ? '连接 CrossDesk' : t('onboarding.title'),
+              description: isBrowserHost() ? '展开连接面板，点击「官网下载 CrossDesk」。在游戏电脑上打开客户端，将设备 ID 和连接密码填入这里。' : t('onboarding.message'),
               side: 'left',
               align: 'start',
               showButtons: ['next'],

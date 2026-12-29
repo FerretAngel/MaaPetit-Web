@@ -1,3 +1,5 @@
+import { isBrowserHost, projectRoot } from '@/browser-host/mode';
+import { hostFetch } from '@/browser-host/hostFetch';
 /**
  * 内容解析服务
  * 根据 ProjectInterface V2 协议，处理以下类型的内容：
@@ -82,6 +84,8 @@ export function detectContentType(content: string): ContentType {
 /**
  * 规范化文件路径（移除 ./ 前缀）
  */
+function normalizedAssetPath(path: string): string { return path.replace(/^\.\//, '').replace(/^\//, ''); }
+
 function normalizeFilePath(filePath: string): string {
   if (filePath.startsWith('./')) {
     return filePath.slice(2);
@@ -100,7 +104,7 @@ async function loadFromFile(filePath: string, _basePath: string): Promise<string
     return await invoke<string>('read_local_file', { filename: normalizedPath });
   } else {
     // 浏览器环境：通过后端本地文件代理 API 读取
-    const response = await fetch(
+    const response = await hostFetch(
       `${getApiBase()}/assets/project?path=${encodeURIComponent(normalizedPath)}`,
     );
     if (!response.ok) {
@@ -130,7 +134,7 @@ export async function readLocalFileBase64(filename: string): Promise<string> {
     return await invoke<string>('read_local_file_base64', { filename });
   } else {
     // 浏览器环境：通过后端本地文件代理 API 获取并转换为 base64
-    const response = await fetch(`${getApiBase()}/assets/project?path=${encodeURIComponent(filename)}`);
+    const response = await hostFetch(`${getApiBase()}/assets/project?path=${encodeURIComponent(filename)}`);
     if (!response.ok) {
       throw new Error(`HTTP ${response.status}`);
     }
@@ -358,7 +362,7 @@ export async function loadIconAsDataUrl(
         // 浏览器环境：通过后端本地文件代理 API 访问。
         // 先探测代理确实能提供该文件：否则调用方会把一个必然 404 的 URL 当成加载成功，
         // 缺失的图标就会留下破图（Tauri 环境是真读文件，天然具备这个校验）。
-        const url = `${getApiBase()}/assets/project?path=${encodeURIComponent(fullPath)}`;
+        const url = isBrowserHost() ? (fullPath.startsWith(projectRoot + '/') ? fullPath : projectRoot + '/' + normalizedAssetPath(fullPath)) : `${getApiBase()}/assets/project?path=${encodeURIComponent(fullPath)}`;
         const response = await fetch(url);
         if (!response.ok) return undefined;
         return url;

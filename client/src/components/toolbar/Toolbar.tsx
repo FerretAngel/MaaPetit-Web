@@ -1,3 +1,5 @@
+import { prepareAudio } from '@/browser-host/audio';
+import { isBrowserHost } from '@/browser-host/mode';
 import { useState, useEffect, useRef, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
@@ -181,6 +183,7 @@ export function Toolbar({
             }
           },
           permissionRequired: async () => {
+            if (isBrowserHost()) return false;
             const controllerName =
               targetInstance.controllerName || projectInterface?.controller[0]?.name;
             const controller = projectInterface?.controller.find((c) => c.name === controllerName);
@@ -225,6 +228,7 @@ export function Toolbar({
    * @returns 如果需要权限且当前不是管理员返回 true
    */
   const checkPermissionRequired = async (): Promise<boolean> => {
+    if (isBrowserHost()) return false;
     // 检查当前控制器是否设置了 permission_required
     if (!currentController?.permission_required) {
       return false;
@@ -274,6 +278,7 @@ export function Toolbar({
   };
 
   const handleStartStop = async (skipPreflight = false) => {
+    if (isBrowserHost() && !isStartStopRunning) void prepareAudio();
     if (!instance) return;
 
     if (isStartStopRunning) {

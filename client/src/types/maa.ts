@@ -100,6 +100,7 @@ export interface GamepadControllerConfig {
 
 /** 控制器配置 */
 export type ControllerConfig =
+  | { type: 'CrossDeskBrowser'; display_short_side?: number }
   | AdbControllerConfig
   | Win32ControllerConfig
   | MacOSControllerConfig

@@ -78,3 +78,9 @@ SKILL.md
 /.github/prompts/
 /.github/agents/
 .local/
+
+# Browser distribution and reproducible intermediate assets
+/client/dist-browser/
+/port/runtime/assets/
+/port/engine/wasm/engine.js
+/port/engine/wasm/engine.wasm

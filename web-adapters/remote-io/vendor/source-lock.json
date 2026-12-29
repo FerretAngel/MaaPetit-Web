@@ -1,0 +1,161 @@
+{
+  "repository": "https://github.com/kunkundi/crossdesk-web-client",
+  "commit": "d79af672ee00d30d8b614585835cb282c5f4c8f1",
+  "clientVersion": "2026.12.18.1",
+  "sourceFiles": {
+    "LICENSE": {
+      "upstreamSha256": "ea8af5e789cb2d4e9b10bce3874982ade163b749b6bfbdb32e2df21c4d106de1",
+      "vendoredSha256": "ea8af5e789cb2d4e9b10bce3874982ade163b749b6bfbdb32e2df21c4d106de1"
+    },
+    "README.md": {
+      "upstreamSha256": "788a2097eafb9c9a1de63e2ade16cbfa67fa37bbf509a2cffba35796eb5194f3",
+      "vendoredSha256": "788a2097eafb9c9a1de63e2ade16cbfa67fa37bbf509a2cffba35796eb5194f3"
+    },
+    "README_EN.md": {
+      "upstreamSha256": "b8f155d453ac4854c97adc01919b09ae07ed32a3757804d19e1288eef19f6f0d",
+      "vendoredSha256": "b8f155d453ac4854c97adc01919b09ae07ed32a3757804d19e1288eef19f6f0d"
+    },
+    "clipboard.js": {
+      "upstreamSha256": "8feb688c31fe6d8de441579451d57eee059ac722e502a1cba26d8634589cd6b1",
+      "vendoredSha256": "8feb688c31fe6d8de441579451d57eee059ac722e502a1cba26d8634589cd6b1"
+    },
+    "control.js": {
+      "upstreamSha256": "ef49e9185334403e4994c35cc14e34f60b8eb0ce7173284e2454034682dc0dc3",
+      "vendoredSha256": "34256b2bba00fe78ae2b1d441fe5547ab3241206a5b0d44bb4e3d5f60112c45a"
+    },
+    "display_resolutions.js": {
+      "upstreamSha256": "faa076ed7cdd150810393bf2e0c745e79c4063381026e0420a68bc78d24595a0",
+      "vendoredSha256": "dcf19823b9e55598114b42678d3d0b86d7fd20c5ffbf76c3b3ba902e1861d262"
+    },
+    "docs/DEPLOYMENT.md": {
+      "upstreamSha256": "6571a58fba9a759308fdabc12c528027c031790fbcb75d32dfd7d38680c44385",
+      "vendoredSha256": "6571a58fba9a759308fdabc12c528027c031790fbcb75d32dfd7d38680c44385"
+    },
+    "docs/DEPLOYMENT_EN.md": {
+      "upstreamSha256": "83b879a4a6885faabb2909b3ffc805ee50b9ddab6d027b94b1be4ab3d01ce852",
+      "vendoredSha256": "83b879a4a6885faabb2909b3ffc805ee50b9ddab6d027b94b1be4ab3d01ce852"
+    },
+    "docs/USER_GUIDE.md": {
+      "upstreamSha256": "2b47c8a1e58502c9789e7bea7e381554b3c224b05ba347518e1624fd4bbf7ec2",
+      "vendoredSha256": "2b47c8a1e58502c9789e7bea7e381554b3c224b05ba347518e1624fd4bbf7ec2"
+    },
+    "docs/USER_GUIDE_EN.md": {
+      "upstreamSha256": "d658824b17c05bc7117b2f99d03f3359350a7315dda452eeb56e79ad0618f694",
+      "vendoredSha256": "d658824b17c05bc7117b2f99d03f3359350a7315dda452eeb56e79ad0618f694"
+    },
+    "favicon.ico": {
+      "upstreamSha256": "a19fab5a3a0dcdc8836bf3c27f87460c34ad840b7d95cd404764904fbe5981fc",
+      "vendoredSha256": "a19fab5a3a0dcdc8836bf3c27f87460c34ad840b7d95cd404764904fbe5981fc"
+    },
+    "file_browser.js": {
+      "upstreamSha256": "1a4567d7d073d99a31b5b18131369181e6a37b0c29eb201ee3a44789b2000559",
+      "vendoredSha256": "1a4567d7d073d99a31b5b18131369181e6a37b0c29eb201ee3a44789b2000559"
+    },
+    "file_download.js": {
+      "upstreamSha256": "d83e0d44a6c244afa37bb6c7ecc2cbd1f3ad094c2d4131e9fdf439f47cbad08e",
+      "vendoredSha256": "d83e0d44a6c244afa37bb6c7ecc2cbd1f3ad094c2d4131e9fdf439f47cbad08e"
+    },
+    "file_download_sw.js": {
+      "upstreamSha256": "e6c13eec40f94256c7b725cb6d16b1fb1c61cba5b28342a3639d4d0fb83f4a61",
+      "vendoredSha256": "e6c13eec40f94256c7b725cb6d16b1fb1c61cba5b28342a3639d4d0fb83f4a61"
+    },
+    "file_manager.css": {
+      "upstreamSha256": "d36bd7b32723d3a3087f5ea7ca7ad3519454c481d638686d23489e0c25d3b137",
+      "vendoredSha256": "d36bd7b32723d3a3087f5ea7ca7ad3519454c481d638686d23489e0c25d3b137"
+    },
+    "file_manager.js": {
+      "upstreamSha256": "2bac5b785301fee3cd7b8046c72f1ca09c78734b875dcbca88875e9b3fb02341",
+      "vendoredSha256": "2bac5b785301fee3cd7b8046c72f1ca09c78734b875dcbca88875e9b3fb02341"
+    },
+    "file_transfer.js": {
+      "upstreamSha256": "0c14289522f4f0fe7db0689780ae36571be8caf87d5e5c153fd561e866e01891",
+      "vendoredSha256": "0c14289522f4f0fe7db0689780ae36571be8caf87d5e5c153fd561e866e01891"
+    },
+    "icons/crossdesk-120-square.png": {
+      "upstreamSha256": "4581772550a8d77e979cd66d4cf46b829421acfc5090e609edbba92385225523",
+      "vendoredSha256": "4581772550a8d77e979cd66d4cf46b829421acfc5090e609edbba92385225523"
+    },
+    "icons/crossdesk-152-square.png": {
+      "upstreamSha256": "f2868e6315320f6ae6314696535bd7224f4a0e042b9f18812904b9ebebb73613",
+      "vendoredSha256": "f2868e6315320f6ae6314696535bd7224f4a0e042b9f18812904b9ebebb73613"
+    },
+    "icons/crossdesk-167-square.png": {
+      "upstreamSha256": "d7a548a16ed237db8633e83cdc318ecb1cb3c734b1ef70b1355f96d14d4fb8e0",
+      "vendoredSha256": "d7a548a16ed237db8633e83cdc318ecb1cb3c734b1ef70b1355f96d14d4fb8e0"
+    },
+    "icons/crossdesk-180-circle.png": {
+      "upstreamSha256": "9b1927d591d752e5571f30c1dbaa5fb01919e4a39923b410449084fb94ebeb68",
+      "vendoredSha256": "9b1927d591d752e5571f30c1dbaa5fb01919e4a39923b410449084fb94ebeb68"
+    },
+    "icons/crossdesk-180-square.png": {
+      "upstreamSha256": "baff86a16d43f40ced2a261dfb41d0152a0bc278595bdb7fbbb66cc0287dddb9",
+      "vendoredSha256": "baff86a16d43f40ced2a261dfb41d0152a0bc278595bdb7fbbb66cc0287dddb9"
+    },
+    "icons/hualongai.webp": {
+      "upstreamSha256": "9ef03ea88e9fbba8f57ed784a0c59dbc36070e78456b1389b10f222f42f1ab7a",
+      "vendoredSha256": "9ef03ea88e9fbba8f57ed784a0c59dbc36070e78456b1389b10f222f42f1ab7a"
+    },
+    "icons/zhenapi.webp": {
+      "upstreamSha256": "37c1b4b51eb8d378fc4beab6b7b5d57925b07eb4fc875e18de7058f4d5cd0a2f",
+      "vendoredSha256": "37c1b4b51eb8d378fc4beab6b7b5d57925b07eb4fc875e18de7058f4d5cd0a2f"
+    },
+    "index.html": {
+      "upstreamSha256": "96ee3f941a532c2c030206b9b5c39bb918a293721a6f79e14bca49bdf2401fe3",
+      "vendoredSha256": "b5046f4e2c30f3efaed06abf8886ed3e58366228c79ce09742e5071dff951e88"
+    },
+    "manifest.json": {
+      "upstreamSha256": "933d1bd2d8cff2359d8ea960c6f8888bd49cc87ad29915d8e789bcab7fb1bd7b",
+      "vendoredSha256": "933d1bd2d8cff2359d8ea960c6f8888bd49cc87ad29915d8e789bcab7fb1bd7b"
+    },
+    "scripts/set-version.js": {
+      "upstreamSha256": "af019d4a7ae977a009f2ac99e9864e581e7c446c78e24e8055fc75ce7787b531",
+      "vendoredSha256": "af019d4a7ae977a009f2ac99e9864e581e7c446c78e24e8055fc75ce7787b531"
+    },
+    "session_controls.js": {
+      "upstreamSha256": "9f7fae5112967d5bd86707046ba134536b5bedee84f9e656b65f81c6809d6622",
+      "vendoredSha256": "9f7fae5112967d5bd86707046ba134536b5bedee84f9e656b65f81c6809d6622"
+    },
+    "sponsors.js": {
+      "upstreamSha256": "5ba63389b3181adaae3066b99d1c479794825a7267f33276987f700df9f0c9a5",
+      "vendoredSha256": "5ba63389b3181adaae3066b99d1c479794825a7267f33276987f700df9f0c9a5"
+    },
+    "styles.css": {
+      "upstreamSha256": "b5f0991cd554a9827192f42f53e8885707cdf48c944f2a2144dc81796aa40b63",
+      "vendoredSha256": "b5f0991cd554a9827192f42f53e8885707cdf48c944f2a2144dc81796aa40b63"
+    },
+    "tests/control_touch_test.js": {
+      "upstreamSha256": "a44dbecb31c3e4de2414376f21aba7d95a650959fd19190bf71f6d4f880d5e42",
+      "vendoredSha256": "a44dbecb31c3e4de2414376f21aba7d95a650959fd19190bf71f6d4f880d5e42"
+    },
+    "tests/turn_credentials_test.js": {
+      "upstreamSha256": "88e818bbdce95b5f5ef91ab9ba54f3d0fe7e045b67fe908eb4d86cb784ba60c9",
+      "vendoredSha256": "88e818bbdce95b5f5ef91ab9ba54f3d0fe7e045b67fe908eb4d86cb784ba60c9"
+    },
+    "tests/web_client_signaling_test.js": {
+      "upstreamSha256": "da9f337bf5f55d53d18ee329cadf2a10d5d7e73957108036d5dc8bf114678a13",
+      "vendoredSha256": "da9f337bf5f55d53d18ee329cadf2a10d5d7e73957108036d5dc8bf114678a13"
+    },
+    "turn_credentials.js": {
+      "upstreamSha256": "43d43253f5edd54f366d02c4c399eef11902c9afe209eb2d57e36e8e3f211919",
+      "vendoredSha256": "43d43253f5edd54f366d02c4c399eef11902c9afe209eb2d57e36e8e3f211919"
+    },
+    "vendor/README.md": {
+      "upstreamSha256": "b4c6c70724d919d0b95a8f2e81c58e62a0e3e05d46efc50622c4e3243890b3dc",
+      "vendoredSha256": "b4c6c70724d919d0b95a8f2e81c58e62a0e3e05d46efc50622c4e3243890b3dc"
+    },
+    "vendor/adapter-9.0.1.min.js": {
+      "upstreamSha256": "a801e400cd640c31aeae8d2cee54fe7d6cff56b91d15a7609c1392bdff2991d2",
+      "vendoredSha256": "a801e400cd640c31aeae8d2cee54fe7d6cff56b91d15a7609c1392bdff2991d2"
+    },
+    "web_client.js": {
+      "upstreamSha256": "77c3172634963b1a6baf62606ca49c50287e0d989db0e477d4cb1ac6e0dcdc37",
+      "vendoredSha256": "4c9c3700ac3799cebc83ff4352363a677cc007d00d4bcb58e4c0227da292963b"
+    }
+  },
+  "localAdditions": {
+    "thin-config.js": "4c5b16b78d0fb2aa3874f6e6e7c8d745149f19a3219419e99184efa5d499f60d",
+    "thin-bridge.js": "9510e4387e0b25fc0bece4991463ef00eae163213fd6b2f9bf26fec3ebc13a31",
+    "GPL-3.0.txt": "3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986",
+    "vendor/webrtc-adapter-LICENSE.md": "00a46c6cfc219593b97586398b477e188391556e70487225d3ff9d60ccda6dce"
+  }
+}

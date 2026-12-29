@@ -1,3 +1,4 @@
+import { hostFetch } from '@/browser-host/hostFetch';
 import { query, command } from './hostClient';
 // MaaFramework 服务层
 // 封装 Tauri 命令调用，提供前端友好的 API
@@ -62,7 +63,7 @@ function localizeControllerError(error: unknown): unknown {
  * 后端截图循环（ScreenshotService）负责驱动 post_screencap，此处仅读取缓存。
  */
 async function fetchScreenshotDataUrl(instanceId: string): Promise<string> {
-  const resp = await fetch(`${getApiBase()}/maa/instances/${instanceId}/screenshot`, { method: 'POST' });
+  const resp = await hostFetch(`${getApiBase()}/maa/instances/${instanceId}/screenshot`, { method: 'POST' });
   if (!resp.ok) return '';
   const ct = resp.headers.get('content-type') ?? '';
   if (ct.includes('image/')) {
@@ -610,7 +611,7 @@ export const maaService = {
         return { width, height };
       }
       // 浏览器模式：后端截图循环已维护缓存，直接读取 PNG 头。
-      const resp = await fetch(`${getApiBase()}/maa/instances/${instanceId}/screenshot`, { method: 'POST' });
+      const resp = await hostFetch(`${getApiBase()}/maa/instances/${instanceId}/screenshot`, { method: 'POST' });
       if (!resp.ok) return null;
       const buffer = await resp.arrayBuffer();
       const bytes = new Uint8Array(buffer);

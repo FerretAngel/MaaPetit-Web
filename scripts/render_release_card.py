@@ -255,6 +255,7 @@ def parse_changelog_section(
 def _find_cjk_font(bold: bool = False) -> str | None:
     candidates = (
         [
+            "/System/Library/Fonts/STHeiti Medium.ttc",
             "C:/Windows/Fonts/msyhbd.ttc",
             "C:/Windows/Fonts/simhei.ttf",
             "/usr/share/fonts/opentype/noto/NotoSansCJK-Bold.ttc",
@@ -265,6 +266,7 @@ def _find_cjk_font(bold: bool = False) -> str | None:
         ]
         if bold
         else [
+            "/System/Library/Fonts/STHeiti Light.ttc",
             "C:/Windows/Fonts/msyh.ttc",
             "C:/Windows/Fonts/simhei.ttf",
             "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",

@@ -1,0 +1,14 @@
+{
+  "name": "@maapetit/web-engine",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "onnxruntime-web": "1.31.1"
+  },
+  "scripts": {
+    "build": "python3 scripts/build.py",
+    "test:models": "node tests/model-smoke.mjs",
+    "test:ocr": "node tests/ocr-original-smoke.mjs",
+    "test:python-visual": "node tests/python-visual-smoke.mjs"
+  }
+}

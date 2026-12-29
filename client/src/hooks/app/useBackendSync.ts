@@ -1,3 +1,4 @@
+import { isBrowserHost } from '@/browser-host/mode';
 import { carriesCredentials, localManagement } from '@/utils/credentialTransport';
 import { refreshBackendStates } from '@/services/taskRuntimeSync';
 import { useEffect } from 'react';
@@ -21,7 +22,7 @@ export function useBackendSync(bindings: AppBindings) {
   useEffect(() => {
     const handleBeforeUnload = () => {
       flushPersistedRuntimeLogs();
-      if (isTauri()) {
+      if (isTauri() || isBrowserHost()) {
         // Tauri 环境：仅在存在防抖窗口内尚未落盘的修改时取消防抖并立即保存
         if (hasPendingConfigSave()) {
           flushSaveConfig();

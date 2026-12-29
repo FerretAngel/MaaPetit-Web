@@ -1,3 +1,4 @@
+import { hostFetch } from '@/browser-host/hostFetch';
 import { useSettingMatch } from '@/components/settings/settingFilter';
 import clsx from 'clsx';
 import { WallpaperPad } from './WallpaperPad';
@@ -105,7 +106,7 @@ export function AppearanceSection({
         if (!file) return;
         const sequence = ++importSequence.current;
         try {
-          const response = await fetch(`${getApiBase()}/background-image`, {
+          const response = await hostFetch(`${getApiBase()}/background-image`, {
             method: 'POST',
             body: file,
           });

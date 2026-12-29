@@ -1,3 +1,5 @@
+import { isBrowserHost } from '@/browser-host/mode';
+import { prepareAudio } from '@/browser-host/audio';
 import { toast } from 'sonner';
 import { useAppStore } from '@/stores/appStore';
 import { normalizeAgentConfigs, type SelectedTask } from '@/types/interface';
@@ -56,7 +58,8 @@ export async function runWorkbenchTask({
   let timer: number | undefined;
   const check = () => { if (signal.aborted) throw new Error(`${label}已停止`); };
   try {
-    if (!allowWeb && !isTauri()) throw new Error(`请在桌面客户端${label}。`);
+    if (isBrowserHost()) void prepareAudio();
+    if (!allowWeb && !isTauri() && !isBrowserHost()) throw new Error(`请在桌面客户端${label}。`);
     const state = useAppStore.getState();
     const busy = `请等待当前任务结束后再${label}。`;
     const starting =

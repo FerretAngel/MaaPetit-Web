@@ -1,3 +1,4 @@
+import { isBrowserHost } from './browser-host/mode';
 import React, { useEffect, useRef, useState } from 'react';
 import { ShieldCheck } from 'lucide-react';
 import { isTauri } from './utils/paths';
@@ -38,7 +39,7 @@ const isFishingOverlay = windowParam === 'fishing-overlay';
 const isMinimapWindow = windowParam === 'minimap';
 const isDebugOverlay = windowParam === 'debug-overlay';
 
-const isBrowserMainEntry = !isTauri() && !isFishingOverlay && !isMinimapWindow && !isDebugOverlay;
+const isBrowserMainEntry = !isTauri() && !isBrowserHost() && !isFishingOverlay && !isMinimapWindow && !isDebugOverlay;
 
 function applyBrowserBootstrapTheme(): boolean {
   const saved = loadWebUIAppearance();
@@ -360,7 +361,7 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
       <AppTooltipProvider delayDuration={300}>
         <AppErrorBoundary>
           <React.Suspense fallback={null}>
-            {isTauri() ? <App /> : <BrowserSession />}
+            {isTauri() || isBrowserHost() ? <App /> : <BrowserSession />}
           </React.Suspense>
         </AppErrorBoundary>
       </AppTooltipProvider>
