@@ -1,5 +1,7 @@
 # Testing, CI & Release
 
+> **MaaPetit-Web** has its own [quick start](../../../README.en.md#quick-start) and [deployment guide](../../../README.en.md#development-and-deployment). The following material covers the upstream desktop project. [Web CI and Pages](../../../.github/workflows/) build, test and deploy this port on pushes to `main`. The [upstream workflows](../../../.github/upstream-workflows/) are archived for reference.
+
 CI selects checks by changed paths. Release packaging starts separately via `workflow_dispatch` on `main` or `release/*`.
 
 ## Test Scope and Organization

@@ -1,5 +1,7 @@
 # 测试、CI 与发布
 
+> **MaaPetit-Web** 的[使用教程](../../../README.md#快速开始)与[构建和部署指南](../../../port/README.md)单独维护。下文保留上游桌面版资料。 本仓库的 [Web CI 与 Pages 工作流](../../../.github/workflows/)会在推送到 `main` 后自动构建、测试和部署。[上游工作流](../../../.github/upstream-workflows/)仅供参考。
+
 提交前先运行清单校验，再按改动范围运行对应测试。面向 `main` 的 PR 会运行 CI，发版需单独触发。
 
 ## 测试范围与用例组织

@@ -33,7 +33,26 @@ export async function saveConnection(deviceId:string,password:string,remember:bo
   }else await put('saved',undefined);
   await put('deviceId',deviceId);
 }
-export function forgetConnectionPassword(){return put('saved',undefined);}
+/**
+ * 同一事务中移除本地连接信息。保留 QQ 配置共用的加密密钥。
+ * @param {boolean} [includeDevice] 是否同时忘记设备编号。
+ * @returns {Promise<void>} 凭据存储提交后完成。
+ */
+export async function forgetConnection(includeDevice = false): Promise<void> {
+  const database = await db();
+  try {
+    await new Promise<void>((resolve, reject) => {
+      const transaction = database.transaction('credentials', 'readwrite');
+      const store = transaction.objectStore('credentials');
+      store.delete('saved');
+      if (includeDevice) store.delete('deviceId');
+      transaction.oncomplete = () => resolve();
+      transaction.onabort = () => reject(transaction.error);
+    });
+  } finally {
+    database.close();
+  }
+}
 
 /** Protect QQ secrets at rest with the same non-exportable origin key. */
 export async function transformQQ(config:import('@/types/config').MxuConfig,mode:'save'|'load'){

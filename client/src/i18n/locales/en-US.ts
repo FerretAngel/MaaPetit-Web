@@ -2,6 +2,16 @@ import notifications from './notifications/en-US';
 import chromeBundle from './chrome/en-US';
 
 export default {
+  pages: {
+    isolationFailure: 'Tasks require cross-origin isolation. Open this site over HTTPS in a recent version of Chrome, allow site storage and service workers, then retry.',
+    notificationsUnavailable: 'Static hosting does not support QQ pairing or push notifications. Start the local web server to enable them.',
+    storageHint: 'Other projects on the same origin may access stored credentials. Avoid saving passwords on shared domains.',
+    clearConnection: 'Clear saved connection',
+    clearFailed: 'Could not clear the saved connection.',
+    projectNotice: 'MaaPetit-Web is a free, independently maintained open-source fork of MaaPetit. Only connect to devices you are authorized to control.',
+    source: 'Source for this build',
+    upstream: 'Upstream project',
+  },
   tileArt: {
     title: "Bead Art Designer",
     textureError: "Could not load tile textures. Import the image or CSV again to retry.",

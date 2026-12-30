@@ -1,4 +1,5 @@
-import { isBrowserHost } from '@/browser-host/mode';
+/** 首次使用时展示风险提示，引导用户选择预设和连接设备。 */
+import { isBrowserHost, browserRepository } from '@/browser-host/mode';
 import { CrossDeskConnectionPanel } from '@/browser-host/CrossDeskConnectionPanel';
 import { TitleBar } from './TitleBar';
 import { buildInitialPresetSelection, getStarterPresets } from '@/utils/starterPresets';
@@ -329,6 +330,10 @@ export function FirstRunSetup() {
   }, [ensureStarterInstances, finish, hdrBrightness, hdrCaptureMode, selectedWindow, t, win32Controller]);
 
   const openRepo = () => {
+    if (isBrowserHost()) {
+      window.open(browserRepository, '_blank', 'noopener,noreferrer');
+      return;
+    }
     void import('@tauri-apps/plugin-opener')
       .then(({ openUrl }) => openUrl(REPO_URL))
       .catch(() => {
@@ -426,7 +431,7 @@ export function FirstRunSetup() {
                     <div className="w-11 h-11 rounded-lg border border-bg-secondary bg-bg-secondary overflow-hidden shrink-0 flex items-center justify-center">
                       {!logoError ? (
                         <img
-                          src="/favicon.png"
+                          src={import.meta.env.BASE_URL + 'favicon.png'}
                           alt="MaaPetit"
                           className="w-full h-full object-cover"
                           onError={() => setLogoError(true)}
@@ -440,7 +445,7 @@ export function FirstRunSetup() {
                         id="first-run-title"
                         className="text-title leading-tight font-semibold text-text-primary"
                       >
-                        {t('firstRun.welcomeTitle', '欢迎使用 MaaPetit')}
+                        {isBrowserHost() ? 'MaaPetit-Web' : t('firstRun.welcomeTitle', '欢迎使用 MaaPetit')}
                       </h1>
                       <p className="text-body text-text-secondary mt-0.5 max-w-[420px]">
                         {isBrowserHost() ? '通过 CrossDesk 连接运行《星布谷地》的电脑，在浏览器中管理自动流和种植计划。' : t('firstRun.welcomeSubtitle', {
@@ -465,9 +470,9 @@ export function FirstRunSetup() {
                       {t('firstRun.freeNoticeTitle')} · {t('firstRun.stepNotice')}
                     </span>
                   </div>
-                  <p>1. {t('firstRun.freeNoticeBody')}</p>
+                  <p>1. {t(isBrowserHost() ? 'pages.projectNotice' : 'firstRun.freeNoticeBody')}</p>
                   <p>
-                    2. {t('firstRun.freeNoticeMirrorNote')} {t('firstRun.disclaimerBody')}
+                    2. {!isBrowserHost() && t('firstRun.freeNoticeMirrorNote')} {t('firstRun.disclaimerBody')}
                     <strong className="font-medium text-text-primary">
                       {t('firstRun.disclaimerRisk')}
                     </strong>
@@ -478,15 +483,15 @@ export function FirstRunSetup() {
                       onClick={openRepo}
                       className="inline-flex items-center gap-1 text-accent font-semibold hover:underline"
                     >
-                      <span>{t('firstRun.githubRepo', 'GitHub 官方仓库')}</span>
+                      <span>{isBrowserHost() ? 'MaaPetit-Web · GitHub' : t('firstRun.githubRepo', 'GitHub 官方仓库')}</span>
                       <ArrowUpRight className="w-3.5 h-3.5" />
                     </button>
-                    <span className="text-text-secondary font-medium tabular-nums">
+                    {!isBrowserHost() && <span className="text-text-secondary font-medium tabular-nums">
                       {t(
                         'firstRun.qqGroup',
                         '官方 QQ 群：1131051992 / 1139251633 / 1129074063 / 1140330401 / 633120135',
                       )}
-                    </span>
+                    </span>}
                   </div>
                 </div>
               </>

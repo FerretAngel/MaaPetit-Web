@@ -1,0 +1,1 @@
+- 重写 MaaPetit-Web 中英文首页，补充 CrossDesk 连接教程、网页版功能边界、浏览器隐私提示和静态部署指南。 @FerretAngel

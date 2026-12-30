@@ -1,5 +1,7 @@
 # Documentation
 
+> **MaaPetit-Web** has its own [quick start](../../README.en.md#quick-start) and [deployment guide](../../README.en.md#development-and-deployment). The following material covers the upstream desktop project.
+
 [简体中文](../zh-cn/README.md) · **English** · [Repository Home](../../README.en.md) · [Website](https://maapetit.com/en/docs/) · [Changelog](../../CHANGELOG.md)
 
 This directory holds the English documentation for MaaPetit. Start with the **User Manual** for installation, HDR setup, task configuration, planning workbenches, and troubleshooting. See **Protocols** and **Development** if you are integrating MCP tools, editing task definitions, or contributing code.

@@ -69,8 +69,8 @@ class TestMacPackaging(unittest.TestCase):
         self.assertNotIn("package.json", bundle_version)
 
     def test_macos_release_workflows_wire_fallback_retry_and_parallel_build(self):
-        macos_wf = (ROOT / ".github/workflows/build-macos.yml").read_text(encoding="utf-8")
-        windows_wf = (ROOT / ".github/workflows/build-windows.yml").read_text(encoding="utf-8")
+        macos_wf = (ROOT / ".github/upstream-workflows/build-macos.yml").read_text(encoding="utf-8")
+        windows_wf = (ROOT / ".github/upstream-workflows/build-windows.yml").read_text(encoding="utf-8")
         build_action = (ROOT / ".github/actions/build-macos-arm64/action.yml").read_text(encoding="utf-8")
 
         # Shared composite action pins minimum deployment target matching Info.plist (14.0)

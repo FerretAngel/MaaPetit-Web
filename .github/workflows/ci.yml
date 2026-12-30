@@ -1,146 +1,27 @@
-name: CI
+name: Web CI
 
 on:
   pull_request:
     branches: [main]
-  push:
-    branches: [main]
+  workflow_call:
+    outputs:
+      manifest_sha:
+        description: SHA-256 of the tested Pages asset manifest
+        value: ${{ jobs.browser.outputs.manifest_sha }}
 
 permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.ref }}
+  group: web-tests-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  changes:
-    name: Detect changed paths
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    permissions:
-      contents: read
-      pull-requests: read
-    outputs:
-      python: ${{ steps.changes.outputs.python }}
-      client: ${{ steps.changes.outputs.client }}
-      rust: ${{ steps.changes.outputs.rust }}
-      docs: ${{ steps.changes.outputs.docs }}
-      github_yaml: ${{ steps.changes.outputs.github_yaml }}
-    steps:
-      # Pull requests use the files API. Only push comparisons need Git history.
-      - uses: actions/checkout@v6
-        if: github.event_name == 'push'
-        with:
-          fetch-depth: 0
-          filter: blob:none
-          persist-credentials: false
-      - uses: dorny/paths-filter@v3
-        id: changes
-        with:
-          filters: |
-            python:
-              - 'src/**'
-              - 'tests/**'
-              - 'scripts/**'
-              - '.github/scripts/**'
-              - 'tasks/**'
-              - 'options/**'
-              - 'resource/**'
-              - 'ai/mcp_server.py'
-              - 'build/**'
-              - 'interface.json'
-              - '.python-version'
-              - 'pyproject.toml'
-              - 'uv.lock'
-              - 'client/src/utils/cuisineRecipes.ts'
-              - 'client/src/utils/cuisineRecipesEn.ts'
-              - 'client/package.json'
-              - 'client/src-tauri/Cargo.toml'
-              - 'client/src-tauri/crates/**/Cargo.toml'
-              - 'client/src-tauri/Cargo.lock'
-              - 'client/src-tauri/tauri.conf.json'
-              - '.github/workflows/ci.yml'
-            client:
-              - 'client/src/**'
-              - 'client/tests/**'
-              - 'client/public/**'
-              - 'client/index.html'
-              - 'client/package.json'
-              - 'client/pnpm-lock.yaml'
-              - 'client/tsconfig*.json'
-              - 'client/vite.config.*'
-              - 'client/vitest.config.*'
-              - '.node-version'
-              - '.github/workflows/ci.yml'
-            rust:
-              - 'client/package.json'
-              - 'client/src-tauri/**'
-              - 'tasks/**'
-              - 'resource/i18n/zh_cn.json'
-              - 'resource/i18n/en_us.json'
-              - 'rust-toolchain.toml'
-              - 'build/update-mirrors.json'
-              - 'build/resource-packs/living-icons.json'
-              - 'resource/data/diagnostic_images.json'
-              - 'resource/data/living_items.json'
-              - 'src/maapetit/agent/no_catch_minutes.json'
-              - 'client/src/data/aggregatorWikiIcons.json'
-              - '.github/workflows/ci.yml'
-            docs:
-              - 'docs/**'
-              - 'ai/**'
-              - 'licenses/**'
-              - 'changelog.d/**'
-              - 'README.md'
-              - 'README.en.md'
-              - 'CHANGELOG.md'
-              - 'LICENSE'
-              - 'THIRD_PARTY_NOTICES.md'
-              - 'src/maapetit/mcp/**'
-              - 'tests/test_docs_and_mcp.py'
-              - '.github/workflows/ci.yml'
-            github_yaml:
-              - '.github/**/*.yml'
-              - '.github/**/*.yaml'
-
-  preflight:
-    name: Preflight & Manifest Checks
-    needs: changes
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v6
-        with:
-          persist-credentials: false
-      - uses: astral-sh/setup-uv@v6
-      - name: Verify source manifests & model hashes
-        run: uv run --no-project python scripts/release.py check
-      - name: Validate .github YAML files
-        if: needs.changes.outputs.github_yaml == 'true'
-        run: |
-          uv run --no-project --with pyyaml python - <<'PY'
-          import pathlib, yaml
-          for p in sorted(pathlib.Path(".github").rglob("*.y*ml")):
-              if p.suffix.lower() not in (".yml", ".yaml"):
-                  continue
-              data = yaml.safe_load(p.read_text(encoding="utf-8"))
-              assert isinstance(data, dict), f"{p}: top-level YAML must be a mapping"
-              if p.parent.name == "ISSUE_TEMPLATE" and p.name != "config.yml":
-                  for req in ("name", "description", "body"):
-                      assert data.get(req), f"{p}: missing required Issue Form field '{req}'"
-              print(f"YAML OK: {p}")
-          PY
-      - name: Run lightweight docs & MCP tests
-        if: needs.changes.outputs.docs == 'true'
-        run: PYTHONPATH=src uv run --no-project --with pytest pytest tests/test_docs_and_mcp.py -v
-
-  python-checks:
-    name: Python & Manifest Checks
-    needs: changes
-    if: needs.changes.outputs.python == 'true'
+  python:
+    name: Python, docs and project manifests
+    # The original unit suite includes Windows-only DirectML tests.
     runs-on: windows-2022
-    timeout-minutes: 15
+    timeout-minutes: 25
     env:
       PYTHONUTF8: '1'
     steps:
@@ -151,35 +32,29 @@ jobs:
         with:
           enable-cache: true
           cache-dependency-glob: uv.lock
-      - name: Sync locked Python environment
-        run: uv sync --frozen
-      - name: Run ty type check
-        run: uv run --frozen ty check
-      - name: Report Python condition warnings
+      - run: uv run --no-project python scripts/release.py check
+      - run: uv sync --frozen
+      - run: uv run --frozen ty check src scripts build
+      - run: uv run --frozen ty check src scripts build --warn redundant-condition-strict --warn truthiness-test-of-none-union --exit-zero-on-warning --output-format concise
+      - name: Supply a temporary CJK font only if the runner has none
         shell: pwsh
         run: |
-          $rules = 'redundant-condition-strict', 'truthiness-test-of-none-union'
-          $options = foreach ($rule in $rules) { '--warn'; $rule }
-          $report = uv run --frozen ty check @options --exit-zero-on-warning --output-format concise
-          $report
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          '### ty · Python conditions (advisory, [#358](https://github.com/architect9331/MaaPetit/issues/358))' >> $env:GITHUB_STEP_SUMMARY
-          foreach ($rule in $rules) {
-            $count = ($report | Select-String -SimpleMatch "warning[$rule]").Count
-            "- **$rule** · $count" >> $env:GITHUB_STEP_SUMMARY
-          }
-      - name: Run Python unit tests
-        run: uv run --frozen pytest -n auto --dist worksteal --durations=20 -v
+          if ((Test-Path C:/Windows/Fonts/msyh.ttc) -or (Test-Path C:/Windows/Fonts/simhei.ttf)) { exit 0 }
+          $font = Join-Path $env:RUNNER_TEMP 'NotoSansSC-Regular.otf'
+          curl.exe -fsSL --retry 3 -o $font https://raw.githubusercontent.com/notofonts/noto-cjk/Sans2.004/Sans/SubsetOTF/SC/NotoSansSC-Regular.otf
+          if ((Get-FileHash $font).Hash -ne 'faa6c9df652116dde789d351359f3d7e5d2285a2b2a1f04a2d7244df706d5ea9') { throw 'Font checksum mismatch' }
+          "MAAPETIT_CJK_FONT=$font" >> $env:GITHUB_ENV
+      - run: uv run --frozen pytest -n auto --dist worksteal --durations=20 -v
 
-  client-checks:
-    name: Client Typecheck & Build
-    needs: changes
-    if: needs.changes.outputs.client == 'true'
+  browser:
+    name: Browser engine, frontend and Pages
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    defaults:
-      run:
-        working-directory: client
+    timeout-minutes: 60
+    env:
+      MAAPETIT_PAGES_BASE: ${{ vars.MAAPETIT_PAGES_BASE || format('/{0}/', github.event.repository.name) }}
+      MAAPETIT_SOURCE_REVISION: ${{ github.sha }}
+    outputs:
+      manifest_sha: ${{ steps.check.outputs.manifest_sha }}
     steps:
       - uses: actions/checkout@v6
         with:
@@ -192,139 +67,57 @@ jobs:
           node-version-file: .node-version
           cache: pnpm
           cache-dependency-path: client/pnpm-lock.yaml
-      - name: Install client dependencies
-        run: pnpm install --frozen-lockfile
-      - name: Typecheck and build frontend
-        run: pnpm run build:desktop
-      - name: Run frontend unit tests
-        run: pnpm test
-
-  rust-checks:
-    name: ${{ matrix.name }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - name: Rust Check & Unit Tests
-            mode: test
-            os: windows-2022
-            cache: v2-rust-ci
-          - name: Rust Clippy
-            mode: clippy
-            os: windows-2022
-            cache: v2-rust-clippy
-          - name: Rust Check (Linux)
-            mode: linux-check
-            os: ubuntu-24.04
-            cache: v2-rust-linux-ci
-    needs: changes
-    if: needs.changes.outputs.rust == 'true'
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 25
-    defaults:
-      run:
-        working-directory: client/src-tauri
-    env:
-      CARGO_INCREMENTAL: '0'
-      # Test inherits dev. Keep debug assertions, omit debug symbols from the CI cache.
-      CARGO_PROFILE_DEV_DEBUG: '0'
-      CARGO_TERM_COLOR: always
-    steps:
-      - uses: actions/checkout@v6
+      - uses: astral-sh/setup-uv@v6
         with:
-          persist-credentials: false
-      - name: Install Linux Tauri system libraries
-        if: runner.os == 'Linux'
-        run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends \
-            libwebkit2gtk-4.1-dev \
-            libayatana-appindicator3-dev \
-            librsvg2-dev \
-            libssl-dev \
-            libsoup-3.0-dev \
-            build-essential \
-            pkg-config \
-            libgl1
-      - name: Exclude Rust build dirs from Windows Defender
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: |
-          try {
-            $paths = @(
-              $env:GITHUB_WORKSPACE,
-              (Join-Path $env:USERPROFILE '.cargo')
-            ) | Where-Object { $_ }
-            foreach ($p in $paths) {
-              Add-MpPreference -ExclusionPath $p -ErrorAction SilentlyContinue
-            }
-          } catch {
-            Write-Warning "Skipping Windows Defender exclusion: $_"
-          }
-      - name: Install pinned Rust toolchain
-        shell: pwsh
-        run: |
-          # Both build scripts watch dist. Create the CI placeholder before Cargo fingerprints it.
-          if (!(Test-Path ../dist/index.html)) {
-            New-Item -ItemType File -Path ../dist/index.html -Force | Out-Null
-          }
-          rustup show
-          # Use the pinned toolchain's LLD for CI executables only. Set it before
-          # rust-cache so the linker participates in the compilation cache key.
-          if ('${{ matrix.mode }}' -eq 'test') {
-            'CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER=rust-lld' >> $env:GITHUB_ENV
-          }
-      - name: Restore Rust compilation cache
-        uses: Swatinem/rust-cache@v2
+          enable-cache: true
+          cache-dependency-glob: uv.lock
+      - name: Restore npm downloads
+        uses: actions/cache@v5
         with:
-          workspaces: client/src-tauri
-          prefix-key: ${{ matrix.cache }}
-          cache-on-failure: false
-      - name: Check Rust workspace and all targets on Linux (locked)
-        if: matrix.mode == 'linux-check'
-        run: cargo check --workspace --all-targets --locked
-      - name: Lint Rust workspace and all targets (locked)
-        if: matrix.mode == 'clippy'
-        run: cargo clippy --workspace --all-targets --locked -- -D warnings
-      # Build normal binaries and test harnesses together so cargo test can reuse them.
-      - name: Build Rust workspace and all test targets (locked)
-        if: matrix.mode == 'test'
-        run: cargo build --workspace --all-targets --locked
-      - name: Run Rust workspace unit tests (locked)
-        if: matrix.mode == 'test'
-        run: cargo test --workspace --locked
-
-  ci-gate:
-    name: CI Gate
-    needs: [changes, preflight, python-checks, client-checks, rust-checks]
-    if: always()
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    steps:
-      - name: Verify all required CI jobs passed
-        env:
-          CHANGES_RESULT: ${{ needs.changes.result }}
-          PREFLIGHT_RESULT: ${{ needs.preflight.result }}
-          PYTHON_REQUIRED: ${{ needs.changes.outputs.python }}
-          CLIENT_REQUIRED: ${{ needs.changes.outputs.client }}
-          RUST_REQUIRED: ${{ needs.changes.outputs.rust }}
-          PYTHON_RESULT: ${{ needs.python-checks.result }}
-          CLIENT_RESULT: ${{ needs.client-checks.result }}
-          RUST_RESULT: ${{ needs.rust-checks.result }}
+          path: ~/.npm
+          key: npm-${{ runner.os }}-${{ hashFiles('port/package-lock.json', 'port/engine/package-lock.json') }}
+      - name: Restore pinned Python runtime for browsers
+        uses: actions/cache@v5
+        with:
+          path: .local/pyodide
+          key: pyodide-${{ hashFiles('port/runtime/pyodide.sha256') }}
+      - name: Restore matching WebAssembly binaries
+        id: engine
+        uses: actions/cache@v5
+        with:
+          path: |
+            port/engine/wasm/engine.js
+            port/engine/wasm/engine.wasm
+          key: wasm-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('port/install.sh', 'port/engine/scripts/**', 'port/engine/src/**', 'port/engine/vendor/**') }}
+      - name: Restore Emscripten, headers and OpenCV
+        if: steps.engine.outputs.cache-hit != 'true'
+        uses: actions/cache@v5
+        with:
+          path: |
+            .local/native/toolchain
+            .local/native/framework-wasm/headers
+            .local/native/stage2-framework-engine/deps/opencv-install
+          key: opencv-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('port/install.sh', 'port/engine/scripts/build-opencv.sh', 'port/engine/scripts/*.patch') }}
+      - name: Install locked dependencies
+        run: bash port/install.sh ${{ steps.engine.outputs.cache-hit == 'true' && '--reuse-engine' || '' }}
+      - name: Compile MaaFramework to WebAssembly
+        if: steps.engine.outputs.cache-hit != 'true'
+        run: npm --prefix port/engine run build
+      - name: Typecheck and package browser assets
+        run: pnpm --dir client run build
+      - run: pnpm --dir client test --testTimeout=15000 --maxWorkers=2
+      - run: npm --prefix port test
+      - name: Run Chrome against the static site without isolation headers
+        run: npm --prefix port run test:pages
+      - name: Check distribution size and every packaged file
+        id: check
+        working-directory: client/dist-browser
         run: |
-          echo "preflight=$PREFLIGHT_RESULT python=$PYTHON_RESULT client=$CLIENT_RESULT rust=$RUST_RESULT"
-          if [ "$CHANGES_RESULT" != "success" ] || [ "$PREFLIGHT_RESULT" != "success" ]; then
-            echo "::error::Change detection ($CHANGES_RESULT) or preflight ($PREFLIGHT_RESULT) failed"
-            exit 1
-          fi
-          check_job() {
-            local name=$1 required=$2 result=$3
-            if [[ "$result" == success || ( "$required" == false && "$result" == skipped ) ]]; then
-              return 0
-            fi
-            echo "::error::Job $name ended with result '$result' (required=$required)"
-            exit 1
-          }
-          check_job python-checks "$PYTHON_REQUIRED" "$PYTHON_RESULT"
-          check_job client-checks "$CLIENT_REQUIRED" "$CLIENT_RESULT"
-          check_job rust-checks "$RUST_REQUIRED" "$RUST_RESULT"
+          test "$(du -sb . | cut -f1)" -lt 1000000000
+          sha256sum --quiet --check BUILD-SHA256.txt
+          echo "manifest_sha=$(sha256sum BUILD-SHA256.txt | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+      - name: Upload the tested site
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        uses: actions/upload-pages-artifact@v5
+        with:
+          path: client/dist-browser

@@ -1,3 +1,4 @@
+/** 从站点内的 CrossDesk 客户端建立远端桌面会话。 */
 import type {ConnectOptions, Packet, PeerSnapshot, RemotePeer} from './types';
 
 type Embedded = {
@@ -10,7 +11,7 @@ export class CrossDeskPeer implements RemotePeer {
   private frame: HTMLIFrameElement | null = null;
   private child: Embedded | null = null;
   private listener: () => void = () => {};
-  constructor(private readonly url = '/crossdesk-client/index.html') {}
+  constructor(private readonly url = './crossdesk-client/index.html') {}
   async start(options: ConnectOptions & {timeoutMs: number}) {
     this.stop();
     if (options.signal?.aborted) throw new Error('连接已取消');

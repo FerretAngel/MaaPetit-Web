@@ -1,5 +1,7 @@
 # Build & Packaging
 
+> **MaaPetit-Web** has its own [quick start](../../../README.en.md#quick-start) and [deployment guide](../../../README.en.md#development-and-deployment). The following material covers the upstream desktop project.
+
 This guide covers setting up a Windows x64 build machine, compiling the Tauri desktop client, assembling the locked Python + MaaFramework runtime, and syncing binaries locally.
 
 ## Build Environment Requirements

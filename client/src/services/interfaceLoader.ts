@@ -1,4 +1,5 @@
-import { isBrowserHost, projectRoot } from '@/browser-host/mode';
+/** 从宿主文件或站点资源加载项目清单、任务和翻译。 */
+import { isBrowserHost, browserRepository, projectRoot } from '@/browser-host/mode';
 import { invoke } from '@tauri-apps/api/core';
 import type {
   ProjectInterface,
@@ -436,6 +437,12 @@ export async function autoLoadInterface(): Promise<LoadResult> {
   if (isBrowserHost()) {
     const pi = await loadInterfaceFromHttp(projectRoot + '/interface.json');
     await processImports(pi, projectRoot, false);
+    // 只覆盖展示信息，保留任务、控制器名称和配置路径兼容性。
+    pi.label = 'MaaPetit-Web';
+    pi.title = pi.label;
+    pi.github = browserRepository;
+    pi.contact = '[GitHub Issues](' + browserRepository + '/issues)';
+    delete pi.welcome; // 首次引导已展示风险提示，跳过桌面安装包的渠道公告。
     // The remote I/O adapter implements the original Windows task profile,
     // irrespective of the browser host OS. Preserve the original schema.
     const translations = await loadTranslationsFromHttp(pi, projectRoot);

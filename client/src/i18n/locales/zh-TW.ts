@@ -2,6 +2,16 @@ import notifications from './notifications/zh-TW';
 import chromeBundle from './chrome/zh-TW';
 
 export default {
+  pages: {
+    isolationFailure: '網頁需要跨來源隔離才能執行任務。請使用新版 Chrome 透過 HTTPS 開啟，允許網站儲存與 Service Worker 後重試。',
+    notificationsUnavailable: '靜態網站不支援 QQ 綁定和推播。需要通知時，請啟動本機網頁服務。',
+    storageHint: '同一網域下的其他專案可能存取已儲存的憑證。建議不要在共用網域儲存密碼。',
+    clearConnection: '清除已儲存的連線資訊',
+    clearFailed: '無法清除本機已儲存的連線資訊。',
+    projectNotice: 'MaaPetit-Web 是基於 MaaPetit 獨立維護的免費開源專案。請只連線至你有權操作的裝置。',
+    source: '目前版本原始碼',
+    upstream: '原始專案',
+  },
   tileArt: {
     title: "拼豆設計",
     textureError: "地磚紋理載入失敗，請重新匯入圖片或清單以重試。",

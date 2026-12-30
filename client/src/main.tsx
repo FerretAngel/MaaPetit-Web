@@ -1,4 +1,6 @@
-import { isBrowserHost } from './browser-host/mode';
+/** 按运行平台选择应用入口，并在 Pages 加载工作区前等待跨源隔离。 */
+import { isBrowserHost, isPages } from './browser-host/mode';
+import { ensurePagesIsolation } from './browser-host/pagesIsolation';
 import React, { useEffect, useRef, useState } from 'react';
 import { ShieldCheck } from 'lucide-react';
 import { isTauri } from './utils/paths';
@@ -32,7 +34,10 @@ import './maapetit.css';
 
 // The overlay WebViews share this entry but never mount the desktop workspace.
 // Keep its page modules and their data out of the overlay startup graph.
-const App = React.lazy(() => import('./App'));
+const App = React.lazy(async () => {
+  if (isPages) await ensurePagesIsolation();
+  return import('./App');
+});
 
 const windowParam = new URLSearchParams(window.location.search).get('window');
 const isFishingOverlay = windowParam === 'fishing-overlay';
@@ -339,6 +344,9 @@ class AppErrorBoundary extends React.Component<React.PropsWithChildren> {
     return (
       <main role="alert" className="grid h-screen place-content-center gap-4 bg-bg-primary text-text-primary">
         <h1>{i18n.t('common.error')}</h1>
+        {isPages && (!window.crossOriginIsolated || typeof SharedArrayBuffer === 'undefined') && (
+          <p className="max-w-md">{i18n.t('pages.isolationFailure')}</p>
+        )}
         <button className="mp-btn mp-btn-primary" onClick={() => window.location.reload()}>
           {i18n.t('common.retry')}
         </button>
@@ -360,7 +368,11 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
     ) : (
       <AppTooltipProvider delayDuration={300}>
         <AppErrorBoundary>
-          <React.Suspense fallback={null}>
+          <React.Suspense fallback={isPages && !window.crossOriginIsolated && (
+            <main role="status" className="grid h-screen place-items-center bg-bg-primary text-text-secondary">
+              MaaPetit-Web · {i18n.t('common.loading')}
+            </main>
+          )}>
             {isTauri() || isBrowserHost() ? <App /> : <BrowserSession />}
           </React.Suspense>
         </AppErrorBoundary>

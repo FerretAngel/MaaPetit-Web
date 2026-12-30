@@ -950,7 +950,7 @@ class InstallerPackagingTests(unittest.TestCase):
                 )
             for suffix in ('-setup.exe', '-win-x86_64.zip', '.patch.zip'):
                 self.assertIn(suffix, notes)
-        workflow = (ROOT / '.github/workflows/build-windows.yml').read_text()
+        workflow = (ROOT / '.github/upstream-workflows/build-windows.yml').read_text()
         self.assertIn('--installer auto', workflow)
         self.assertNotIn('--installer required', workflow)
         self.assertNotIn('-InstallerMode Required', workflow)
@@ -1175,9 +1175,9 @@ class InstallerPackagingTests(unittest.TestCase):
         self.assertTrue(any("::warning::" in str(call.args[0]) for call in mocked_report.call_args_list))
 
         expected_groups = {
-            ROOT / ".github/workflows/build-linux.yml": "group: release-notes-${{ inputs.release_tag }}",
-            ROOT / ".github/workflows/build-macos.yml": "group: release-notes-${{ inputs.release_tag }}",
-            ROOT / ".github/workflows/build-windows.yml": "group: release-notes-v${{ needs.prepare.outputs.version }}",
+            ROOT / ".github/upstream-workflows/build-linux.yml": "group: release-notes-${{ inputs.release_tag }}",
+            ROOT / ".github/upstream-workflows/build-macos.yml": "group: release-notes-${{ inputs.release_tag }}",
+            ROOT / ".github/upstream-workflows/build-windows.yml": "group: release-notes-v${{ needs.prepare.outputs.version }}",
         }
         for wf_path, expected_group in expected_groups.items():
             text = wf_path.read_text(encoding="utf-8")

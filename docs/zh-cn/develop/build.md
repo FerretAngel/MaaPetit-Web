@@ -1,5 +1,7 @@
 # 本地构建与打包
 
+> **MaaPetit-Web** 的[使用教程](../../../README.md#快速开始)与[构建和部署指南](../../../port/README.md)单独维护。下文保留上游桌面版资料。
+
 本文说明 MaaPetit 的本地开发调试入口、Windows/Linux 构建环境准备、`scripts/build.ps1` 打包动作、锁定依赖与许可证打包规则。GitHub Actions 自动发版、增量补丁生成与多线路镜像同步流程见 [测试、CI 与发布](testing-and-ci.md)。
 
 ## 本地开发调试（Windows / Linux 通用）

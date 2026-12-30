@@ -1,3 +1,5 @@
+/** 显示浏览器测试版提示和对应项目的反馈入口。 */
+import { isBrowserHost, browserRepository } from '@/browser-host/mode';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { isTauri } from '@/utils/paths';
@@ -22,15 +24,14 @@ export function WebUIBetaBanner() {
       <span className="flex-1 min-w-0">
         {t('webuiBeta.message')}{' '}
         <a
-          href={ISSUE_URL}
+          href={isBrowserHost() ? browserRepository + '/issues' : ISSUE_URL}
           target="_blank"
           rel="noopener noreferrer"
           className="underline underline-offset-2 hover:opacity-80 font-medium"
         >
           {t('webuiBeta.reportIssue')}
         </a>
-        {' · '}
-        {t('webuiBeta.desktopHint')}
+        {!isBrowserHost() && <> · {t('webuiBeta.desktopHint')}</>}
       </span>
       <button
         onClick={() => setDismissed(true)}

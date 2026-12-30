@@ -2,6 +2,16 @@ import notifications from './notifications/zh-CN';
 import chromeBundle from './chrome/zh-CN';
 
 export default {
+  pages: {
+    isolationFailure: '网页需要跨源隔离才能运行任务。请使用新版 Chrome 通过 HTTPS 打开，允许网站使用存储和 Service Worker 后重试。',
+    notificationsUnavailable: '静态站点不支持 QQ 绑定和推送。需要通知时，请启动本地网页服务。',
+    storageHint: '同一域名下的其他项目可能访问已保存的凭据。建议在共享域名上关闭密码保存。',
+    clearConnection: '清除已保存的连接信息',
+    clearFailed: '无法清除本机已保存的连接信息。',
+    projectNotice: 'MaaPetit-Web 是基于 MaaPetit 独立维护的免费开源项目。请只连接你有权操作的设备。',
+    source: '当前版本源码',
+    upstream: '原始项目',
+  },
   tileArt: {
     title: "拼豆设计",
     textureError: "地砖纹理加载失败，请重新导入图片或清单以重试。",

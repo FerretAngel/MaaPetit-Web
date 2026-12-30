@@ -2,6 +2,16 @@ import notifications from './notifications/ja-JP';
 import chromeBundle from './chrome/ja-JP';
 
 export default {
+  pages: {
+    isolationFailure: 'タスクの実行にはクロスオリジン分離が必要です。最新の Chrome で HTTPS のサイトを開き、ストレージと Service Worker を許可して再試行してください。',
+    notificationsUnavailable: '静的サイトでは QQ の連携と通知を利用できません。通知にはローカルのウェブサーバーが必要です。',
+    storageHint: '同一オリジンの他のプロジェクトから保存済みの認証情報にアクセスできる場合があります。共有ドメインではパスワードの保存を避けてください。',
+    clearConnection: '保存した接続情報を削除',
+    clearFailed: '保存した接続情報を削除できませんでした。',
+    projectNotice: 'MaaPetit-Web は MaaPetit をベースに独自に保守されている無料のオープンソースプロジェクトです。操作する権限がある機器にのみ接続してください。',
+    source: 'このバージョンのソースコード',
+    upstream: '元のプロジェクト',
+  },
   tileArt: {
     title: "ビーズアート設計",
     textureError: "タイルの模様を読み込めません。画像または CSV を再度読み込んでください。",

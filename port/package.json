@@ -13,6 +13,7 @@
     "build": "cd .. && python3 port/runtime/pack.py && npm --prefix port/engine run build && node port/build-browser.mjs",
     "start": "node serve-browser.mjs",
     "test": "bash test.sh",
-    "test:browser": "node --test browser.test.mjs"
+    "test:browser": "node --test browser.test.mjs",
+    "test:pages": "node --test pages.test.mjs"
   }
 }

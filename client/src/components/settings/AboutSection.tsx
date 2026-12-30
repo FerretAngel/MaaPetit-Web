@@ -1,3 +1,5 @@
+/** 显示项目、许可证、源代码与平台相关的构建信息。 */
+import { isBrowserHost, browserRepository } from '@/browser-host/mode';
 import { useSettingMatch } from '@/components/settings/settingFilter';
 import { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -63,6 +65,7 @@ export function AboutSection() {
     resolveI18nText(projectInterface?.label, translations) || projectInterface?.name || 'MXU';
   const officialRepositoryUrl = 'https://github.com/architect9331/MaaPetit';
   const repositoryUrl = projectInterface?.github || officialRepositoryUrl;
+  const sourceUrl = browserRepository + '/tree/' + (import.meta.env.MAAPETIT_SOURCE_REVISION || 'main');
   const docsCenterUrl = buildDocsUrl('', language);
   //   const version = projectInterface?.version || '0.1.0';
 
@@ -199,6 +202,12 @@ export function AboutSection() {
                 {t('welcome.viewAgain')}
               </button>
             )}
+            {isBrowserHost() && (
+              <a href={sourceUrl} target="_blank" rel="noopener noreferrer" className="mp-btn mp-btn-sm">
+                {t('pages.source')}
+                <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
+              </a>
+            )}
             <a
               href={repositoryUrl}
               target="_blank"
@@ -222,7 +231,7 @@ export function AboutSection() {
       </div>
 
       {/* 客户端完整性校验状态 */}
-      <div hidden={!show()} className="rounded-md border border-border bg-bg-panel px-4 py-3 flex items-center justify-between gap-3 flex-wrap">
+      <div hidden={isBrowserHost() || !show()} className="rounded-md border border-border bg-bg-panel px-4 py-3 flex items-center justify-between gap-3 flex-wrap">
         <div className="flex items-center gap-2.5 min-w-0">
           {!integrityReport ? (
             integrityError && !integrityLoading ? (
@@ -268,9 +277,9 @@ export function AboutSection() {
       {/* 免费开源防骗声明（统一 1px 细边框，禁左侧 4px 粗彩条） */}
       <div hidden={!show('about.freeNoticeTitle')} className="rounded-md border border-error/25 bg-error/6 px-4 py-3.5 space-y-1.5">
         <div className="text-sm font-bold text-error">{t('about.freeNoticeTitle')}</div>
-        <p className="text-reading leading-5 text-text-primary">{t('about.freeNoticeBody')}</p>
+        <p className="text-reading leading-5 text-text-primary">{t(isBrowserHost() ? 'pages.projectNotice' : 'about.freeNoticeBody')}</p>
         <p className="text-xs leading-5 text-text-secondary">
-          {t('about.freeNoticeChannels')}{' '}
+          {t(isBrowserHost() ? 'pages.upstream' : 'about.freeNoticeChannels')}{' '}
           <a
             href={officialRepositoryUrl}
             target="_blank"
@@ -288,7 +297,7 @@ export function AboutSection() {
             {officialRepositoryUrl}
           </a>
         </p>
-        <p className="text-xs leading-5 text-text-muted">{t('about.freeNoticeMirrorNote')}</p>
+        {!isBrowserHost() && <p className="text-xs leading-5 text-text-muted">{t('about.freeNoticeMirrorNote')}</p>}
       </div>
 
       {/* 联系方式与许可证（上下两行左对齐） */}

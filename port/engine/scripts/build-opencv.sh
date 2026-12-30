@@ -19,5 +19,14 @@ emcmake cmake -S opencv-src -B opencv-build -G Ninja \
  -DWITH_FFMPEG=OFF -DWITH_GSTREAMER=OFF -DWITH_GTK=OFF -DWITH_QT=OFF -DWITH_1394=OFF -DWITH_V4L=OFF \
  -DWITH_EIGEN=OFF -DWITH_LAPACK=OFF -DWITH_TBB=OFF -DWITH_PTHREADS_PF=ON -DCPU_BASELINE= -DCPU_DISPATCH=
 
+# OpenCV 在构建摘要中嵌入绝对路径，编译器的 -ffile-prefix-map 无法改写字符串常量。
+python3 - <<'PY'
+from pathlib import Path
+
+summary = Path("opencv-build/modules/core/version_string.inc")
+workspace = Path.cwd().parents[3]
+summary.write_text(summary.read_text().replace(str(workspace), "."))
+PY
+
 cmake --build opencv-build --parallel "${JOBS:-4}"
 cmake --install opencv-build

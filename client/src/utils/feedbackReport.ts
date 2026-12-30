@@ -1,3 +1,5 @@
+/** 生成已脱敏的问题反馈报告并选择项目反馈地址。 */
+import { isBrowserHost, browserRepository } from '@/browser-host/mode';
 import { archiveRadius, type FailureFeedback } from './taskFailureFeedback';
 import type { AppState } from '@/stores/types';
 import type { ClientConfigDiagnosticSnapshot } from './diagnosticContext';
@@ -5,7 +7,7 @@ import { formatLocalDateTime, redactSensitiveText } from './logFormatter';
 import { feedbackNotificationSecrets, sanitizeNotificationText } from './notificationText';
 import { STARTUP_FREE_NOTICE_LOG_ID } from './runtimeLogPersistence';
 
-export const feedbackUrl =
+export const feedbackUrl = isBrowserHost() ? browserRepository + '/issues/new' :
   'https://github.com/architect9331/MaaPetit/issues/new?template=bug_report.yml';
 
 const reportRadius = 10;

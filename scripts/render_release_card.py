@@ -4,6 +4,7 @@ from __future__ import annotations
 import argparse
 from dataclasses import dataclass, field
 import json
+import os
 from pathlib import Path
 import re
 import sys
@@ -253,6 +254,7 @@ def parse_changelog_section(
 
 
 def _find_cjk_font(bold: bool = False) -> str | None:
+    """优先使用系统中文字体，缺少字体时可指定临时字体文件。"""
     candidates = (
         [
             "/System/Library/Fonts/STHeiti Medium.ttc",
@@ -289,7 +291,8 @@ def _find_cjk_font(bold: bool = False) -> str | None:
             found = next(base.rglob(pat), None)
             if found is not None:
                 return str(found)
-    return None
+    fallback = os.environ.get("MAAPETIT_CJK_FONT")
+    return fallback if fallback and Path(fallback).is_file() else None
 
 
 def _wrap_text(draw, text: str, font, max_width: int, first_line_indent: int = 0) -> list[str]:

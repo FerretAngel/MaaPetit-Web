@@ -1,3 +1,5 @@
+/** 按图标索引匹配聚合信息，静态托管时使用无图标布局。 */
+import { isPages } from '@/browser-host/mode';
 import iconPaths from '@/data/aggregatorWikiIcons.json';
 import type { AggregatorChannel } from '@/market/contract';
 import { getApiBase } from '@/utils/backendApi';
@@ -49,7 +51,7 @@ const cache = new Map<string, readonly AggregatorItemIcon[]>();
 const normalize = (name: string) => name.normalize('NFKC').trim().replace(/\s+/g, ' ');
 const socialOnly = (name: string) => /^(?:互刷|互赞|互访|交友|求好友|加好友|求赞|帮刷|求帮刷|蹲好友)/.test(name);
 function exact(name: string): AggregatorItemIcon | undefined {
-  if (!name || genericNames.has(name) || socialOnly(name)) return;
+  if (isPages || !name || genericNames.has(name) || socialOnly(name)) return;
   const label = Object.prototype.hasOwnProperty.call(paths, name) ? name : Object.prototype.hasOwnProperty.call(aliases, name) ? aliases[name] : name.replace(/色(?=雏菊|月季|百合|帝王花|向日葵|朱顶红)/g, '');
   const path = Object.prototype.hasOwnProperty.call(paths, label) ? paths[label] : '';
   return WIKI_ICON_PATH.test(path) ? { label, url: buildAggregatorIconUrl(typeof window === 'undefined' ? '/api' : getApiBase(), label, path), fallbackUrl: WIKI_ICON_BASE + path } : undefined;

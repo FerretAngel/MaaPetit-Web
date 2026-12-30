@@ -11,7 +11,8 @@ import { resolveI18nText } from '@/services/contentResolver';
 import type { ConnectionPanelProps } from '@/components/connection/ConnectionPanel';
 import { remoteController } from '../../../web-adapters/remote-io';
 import { setBrowserConnection } from './host';
-import { forgetConnectionPassword } from './connectionCredentials';
+import { isPages } from './mode';
+import { forgetConnection } from './connectionCredentials';
 import { DialogFrame } from '@/components/ui/DialogFrame';
 import {
   cancelCrossDeskPrompt, connectCrossDesk, loadCrossDeskForm, useCrossDeskForm,
@@ -52,10 +53,25 @@ function CrossDeskLogin({ initialFocusRef }: { initialFocusRef?: React.RefObject
         <input type="checkbox" checked={remember} disabled={disabled} onChange={event => {
           const checked = event.target.checked;
           update({ remember: checked });
-          if (!checked) void forgetConnectionPassword().catch(() => update({ error: '无法清除本机已保存的密码。' }));
+          if (!checked) void forgetConnection().catch(() => update({ error: t('pages.clearFailed') }));
         }} />
         在此浏览器记住密码
       </label>
+      {isPages && <p className="text-caption text-text-secondary">{t('pages.storageHint')}</p>}
+      <button type="button" className="text-caption text-accent hover:underline disabled:opacity-50"
+        disabled={disabled} onClick={async () => {
+          update({ ready: false });
+          try {
+            await forgetConnection(true);
+            update({ deviceId: '', password: '', remember: false, error: '' });
+          } catch {
+            update({ error: t('pages.clearFailed') });
+          } finally {
+            update({ ready: true });
+          }
+        }}>
+        {t('pages.clearConnection')}
+      </button>
       {error && <div role="alert" className="flex items-center gap-2 text-error text-body">
         <AlertCircle className="size-4 shrink-0" />{error}
       </div>}

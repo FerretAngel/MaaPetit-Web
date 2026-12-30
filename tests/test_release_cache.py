@@ -105,7 +105,7 @@ class ReleaseCacheTests(unittest.TestCase):
     def test_embedded_inputs_trigger_client_rebuild_and_rust_ci(self):
         import publish_release
 
-        workflows = ROOT / ".github/workflows"
+        workflows = ROOT / ".github/upstream-workflows"
         build = (workflows / "build-windows.yml").read_text(encoding="utf-8")
         key = next(line for line in build.splitlines() if line.lstrip().startswith("key: client-prebuilt-"))
         hashed = key.split("hashFiles(", 1)[1].split(")", 1)[0]

@@ -1,3 +1,5 @@
+/** 按图鉴名称和别名查找可用的代理图标。 */
+import { isPages } from '@/browser-host/mode';
 import iconPaths from '@/data/aggregatorWikiIcons.json';
 import { buildAggregatorIconUrl, WIKI_ICON_BASE, WIKI_ICON_PATH, type AggregatorItemIcon } from '@/components/aggregator/aggregatorIcons';
 import * as backendApi from '@/utils/backendApi';
@@ -14,7 +16,7 @@ function safeIconApiBase(): string {
 
 export function resolveHandbookIcon(name: string): AggregatorItemIcon | null {
   const normalized = name.normalize('NFKC').trim();
-  if (!normalized) return null;
+  if (isPages || !normalized) return null;
   const alias = normalized === '紫紫罗兰' ? '紫罗兰'
     : /^(?:白|紫|嫣红|炽橙|奶桃|霞粉|绮霞|黄)马齿苋$/.test(normalized)
       ? normalized.replace('马齿苋', '大花马齿苋')

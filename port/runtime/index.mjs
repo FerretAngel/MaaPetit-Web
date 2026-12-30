@@ -50,8 +50,8 @@ async function perform(remote,e,signal){
 }
 export async function createBrowserRuntimeHost({remote,storage,assets={},onEvent=()=>{}}){
  if(!remote||!storage)throw TypeError('Original remote and workspace required');
- const assetRoot=assets.runtimeRoot??'/runtime-assets';
- const projectRoot=assets.projectRoot??'/maapetit-project';
+ const assetRoot=assets.runtimeRoot??'./runtime-assets';
+ const projectRoot=assets.projectRoot??'./maapetit-project';
  const mResponse=await fetch(rootURL(assetRoot+'/manifest.json'));
  if(!mResponse.ok)throw Error('Original asset manifest unavailable');
  const manifest=await mResponse.json();

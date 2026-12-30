@@ -2,6 +2,16 @@ import notifications from './notifications/ko-KR';
 import chromeBundle from './chrome/ko-KR';
 
 export default {
+  pages: {
+    isolationFailure: '작업을 실행하려면 교차 출처 격리가 필요합니다. 최신 Chrome에서 HTTPS로 접속한 뒤 사이트 저장소 및 서비스 워커를 허용하고 다시 시도하세요.',
+    notificationsUnavailable: '정적 사이트에서는 QQ 연결과 푸시 알림을 지원하지 않습니다. 알림을 받으려면 로컬 웹 서버를 실행하세요.',
+    storageHint: '동일한 출처의 다른 프로젝트에서 저장된 인증 정보에 접근할 수 있습니다. 공유 도메인에서는 비밀번호를 저장하지 마세요.',
+    clearConnection: '저장된 연결 정보 삭제',
+    clearFailed: '저장된 연결 정보를 삭제할 수 없습니다.',
+    projectNotice: 'MaaPetit-Web은 MaaPetit을 기반으로 독립적으로 유지 관리하는 무료 오픈 소스 프로젝트입니다. 제어 권한이 있는 기기에만 연결하세요.',
+    source: '현재 버전 소스 코드',
+    upstream: '원본 프로젝트',
+  },
   tileArt: {
     title: "비즈 아트 디자인",
     textureError: "타일 무늬를 불러오지 못했습니다. 이미지나 CSV를 다시 가져오세요.",

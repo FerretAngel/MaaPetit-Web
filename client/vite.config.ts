@@ -1,4 +1,6 @@
+/** 配置桌面、浏览器本地服务及 GitHub Pages 产物。 */
 import { defineConfig } from "vite";
+import { env } from "node:process";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 import path from "path";
@@ -175,15 +177,42 @@ const desktop = defineConfig({
 export default defineConfig(async ({ command, mode }) => {
   if (mode !== "browser-local") return desktop;
 
+  // 静态托管使用仓库子路径，本地开发和预览继续由根路径的 HTTP 服务处理。
+  const pagesBase = command === "build" ? env.MAAPETIT_PAGES_BASE : undefined;
+  if (pagesBase && !/^\/(?:(?!\.{1,2}\/)[\w.-]+\/)*$/.test(pagesBase)) {
+    throw new Error("MAAPETIT_PAGES_BASE 应为 / 或 /MaaPetit-Web/ 形式的站内路径");
+  }
   // Load local HTTP routes only for browser dev/preview, keeping the desktop build independent.
   const local = { host: "127.0.0.1", port: 18856, strictPort: true };
   const browserPlugins = [...plugins];
+  if (pagesBase) {
+    browserPlugins.unshift({
+      name: "pages-isolation",
+      /**
+       * 仅将隔离脚本发布到当前静态站点，保持脚本与 HTML 同一作用域。
+       * @returns {void}
+       */
+      generateBundle() {
+        this.emitFile({
+          type: "asset",
+          fileName: "pages-isolation.js",
+          source: readFileSync(new URL("../port/pages-isolation.js", import.meta.url)),
+        });
+      },
+    });
+  }
   if (command === "serve") {
     const { browserPlugin } = await import(new URL("../port/browser-http.mjs", import.meta.url).href);
     browserPlugins.unshift(browserPlugin);
   }
   return {
     ...shared,
+    base: pagesBase || "/",
+    define: {
+      ...shared.define,
+      "import.meta.env.MAAPETIT_PAGES": JSON.stringify(Boolean(pagesBase)),
+      "import.meta.env.MAAPETIT_SOURCE_REVISION": JSON.stringify(env.MAAPETIT_SOURCE_REVISION || "main"),
+    },
     plugins: browserPlugins,
     build: { ...shared.build, outDir: path.resolve(__dirname, "dist-browser") },
     preview: local,

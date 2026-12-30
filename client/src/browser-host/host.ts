@@ -1,12 +1,12 @@
-import {transformQQ} from './connectionCredentials';
-import {notifyRun} from './qqNotification';
 /** In-process implementation of the existing host HTTP/event contract.
  * Task entries and pipeline overrides are supplied by the original UI compiler.
  * No task-name tables, synthetic recognition, or additional business decisions.
  */
+import { transformQQ } from './connectionCredentials';
+import { notifyRun } from './qqNotification';
 import { createWorkspace, type Workspace } from './workspace';
 import { emitHostEvent } from './events';
-import { isBrowserHost, projectRoot } from './mode';
+import { isBrowserHost, isPages, projectRoot, runtimeRoot } from './mode';
 import { requestAccountData } from './accountData';
 import { defaultConfig, isValidMxuConfig, type MxuConfig } from '@/types/config';
 import { remoteController } from '../../../web-adapters/remote-io';
@@ -88,8 +88,8 @@ function runtimeEvent(event:unknown) {
 async function getRuntime(){
   if(!runtime){
     // Single shared worker/engine; connection and data adapters are not duplicated.
-    const moduleUrl='/runtime-assets/runtime/index.mjs';
-    runtime=import(/* @vite-ignore */ moduleUrl).then(m=>m.createBrowserRuntimeHost({remote:remoteController,storage:workspace(),assets:{projectRoot},onEvent:runtimeEvent}) as Promise<RuntimeHost>);
+    const moduleUrl=runtimeRoot+'/runtime/index.mjs';
+    runtime=import(/* @vite-ignore */ moduleUrl).then(m=>m.createBrowserRuntimeHost({remote:remoteController,storage:workspace(),assets:{projectRoot,runtimeRoot},onEvent:runtimeEvent}) as Promise<RuntimeHost>);
     runtime.catch(()=>{runtime=undefined;});
   }
   return runtime;
@@ -172,8 +172,11 @@ function queue(id:string,s:Instance,tasks:Task[]){
       s.overall=allSucceeded?'Succeeded':'Failed';
       if(run) {
         const item={id:run.id,instance:id,startedAt:run.startedAt,finishedAt:Date.now(),trigger:run.trigger,outcome:signal.aborted?'stopped':allSucceeded?'completed':'failed',tasks:ids.map(key=>[key,s.statuses[key]==='succeeded'?'Succeeded':'Failed']),expected:ids.length};
-        const entries=ids.map(key=>s.tasks.get(key)!.entry);
-        void localConfig().then(config=>notifyRun(config,item.outcome,entries)).catch(()=>output(id,'QQ 通知未确认，请检查机器人绑定和消息权限'));
+        if (!isPages) {
+          const entries = ids.map(key => s.tasks.get(key)!.entry);
+          void localConfig().then(config => notifyRun(config, item.outcome, entries))
+            .catch(() => output(id, 'QQ 通知未确认，请检查机器人绑定和消息权限'));
+        }
         try{await workspace().update('logs/browser-run-history.json',old=>encoder.encode(JSON.stringify([item,...(old?JSON.parse(decoder.decode(old)):[])])));}catch(error){output(id,'运行记录保存失败: '+String(error));}
       }
       s.active=null;s.abort=undefined;owner=undefined;currentId=undefined;currentEntry=undefined;nativeId=undefined;changed(id,'tasks-completed');changed(id,'run-finished');
@@ -260,9 +263,8 @@ export async function browserHostFetch(input:RequestInfo|URL,init?:RequestInit):
     if(path==='/credentials'&&method==='GET')return json({storage:'unavailable',available:false,cdkConfigured:false,githubPatConfigured:false,credentialVersion:0,legacyPending:false,error:'浏览器本地版没有原宿主系统凭据库'});
     if(path==='/notifications/history'&&method==='GET')return json({error:'浏览器本地版不运行宿主通知服务'},403);
     if(path==='/diagnostics/integrity'||path==='/diagnostics/integrity/recheck'){
-      // This port is deliberately not an upstream signed native release.
-      // Its own static SHA manifest is useful for QA but is not an official signature.
-      return json({status:'unofficial_build',reason:'signature_missing',mode:'fast',checkedAt:new Date().toISOString(),manifestVersion:null,manifestCommit:null,modifiedCount:0,missingCount:0,extraCount:0,modifiedFiles:[],missingFiles:[],extraFiles:[]});
+      // 桌面签名校验不适用于静态资源，网页没有可上报的安装包校验结果。
+      return json(null);
     }
     if(path==='/storage/usage'&&method==='POST'){
       let logsBytes=0,visionBytes=0,onErrorBytes=0,cacheBytes=0;

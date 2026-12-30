@@ -3,7 +3,7 @@
  */
 import type { Workspace } from './workspace';
 import { emitHostEvent } from './events';
-import { projectRoot } from './mode';
+import { projectRoot, runtimeRoot } from './mode';
 type Files=Record<string,string>;
 type Json=Record<string,unknown>;
 const encoder=new TextEncoder(),decoder=new TextDecoder();
@@ -208,7 +208,7 @@ async function accountState(files:Files){
  const summary=latest?Object.fromEntries(Object.entries(latest).filter(([key])=>!['organization','excluded_items','unresolved','items'].includes(key))):null;
  const wardrobe=object(source?.wardrobe)?structuredClone(source.wardrobe):{};
  for(const name of ['inventory','last_scan'])if(object(wardrobe[name])&&object(wardrobe[name].parts))for(const item of Object.values(wardrobe[name].parts))if(object(item))delete item.items;
- const catalog=await fetch('/runtime-assets/manifest.json').then(r=>{if(!r.ok)throw Error('原项目资源清单不可用');return r.json() as Promise<{files:string[]}>;});
+ const catalog=await fetch(runtimeRoot + '/manifest.json').then(r=>{if(!r.ok)throw Error('原项目资源清单不可用');return r.json() as Promise<{files:string[]}>;});
  const load=async(name:string)=>{const filename='resource/data/'+name+'.json';if(!catalog.files.includes(filename))return null;const response=await fetch(projectRoot+'/'+filename);if(!response.ok)throw Error('原项目资源不可用: '+name);return response.json();};
  return {account_key:selected,uid:role?.uid??null,tasks:source?.tasks??{},observations:source?.observations??{},blessing:summary,wardrobe,catalog:await load('blessing_catalog'),rotation:await load('xinghai_rotation')};
 }

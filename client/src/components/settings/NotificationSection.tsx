@@ -1,4 +1,5 @@
-import { isBrowserHost } from '@/browser-host/mode';
+/** 按平台提供可用的通知设置与投递状态。 */
+import { isBrowserHost, isPages } from '@/browser-host/mode';
 import { MAX_NOTIFICATION_CHANNELS } from '@/utils/notificationConfig';
 import { useSettingMatch } from '@/components/settings/settingFilter';
 import { ActionMenu } from '../ui/ActionMenu';
@@ -74,7 +75,26 @@ function hasDraftInput(config: ExternalNotificationConfig) {
   }
 }
 
+/**
+ * 静态站点没有通知服务，避免挂载需要本地接口的绑定表单。
+ * @returns {JSX.Element} 当前平台的通知设置。
+ */
 export function NotificationSection() {
+  const { t } = useTranslation();
+  if (!isPages) return <NotificationSettings />;
+  return (
+    <section id="section-notification" className="mp-set-section-compact space-y-3">
+      <h2 className="text-base font-bold text-text-primary">{t('settings.nav.notification')}</h2>
+      <p className="text-sm text-text-secondary">{t('pages.notificationsUnavailable')}</p>
+    </section>
+  );
+}
+
+/**
+ * 使用桌面或本地 HTTP 服务管理通知渠道。
+ * @returns {JSX.Element} 通知渠道设置表单。
+ */
+function NotificationSettings() {
   const show = useSettingMatch();
   const { t } = useTranslation();
   const {
