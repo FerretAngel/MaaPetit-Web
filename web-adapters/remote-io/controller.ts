@@ -1,8 +1,8 @@
 /** Remote desktop capture, coordinate mapping and held-input ownership. */
 import {trackFrame} from './track-frame';
 import {CrossDeskPeer} from './crossdesk-peer';
-import type {CaptureOptions, ConnectOptions, Frame, MouseButton, Packet, PeerSnapshot, RemotePeer, RemoteState, Result} from './types';
-const initial: RemoteState = {phase:'idle',connected:false,networkReady:false,frameReady:false,width:0,height:0,frameSequence:0,displayId:null,relativePointer:null,physicalDisplay:null,releaseUncertain:false,error:null};
+import type {CaptureOptions, ConnectOptions, DisplayMode, Frame, MouseButton, Packet, PeerSnapshot, RemotePeer, RemoteState, Result} from './types';
+const initial: RemoteState = {phase:'idle',connected:false,networkReady:false,frameReady:false,width:0,height:0,frameSequence:0,displayId:null,relativePointer:null,physicalDisplay:null,displayModes:undefined,resolutionStatus:undefined,releaseUncertain:false,error:null};
 const ok=():Result=>({ok:true});
 const fail=(reason:string):Result=>({ok:false,reason});
 const flags: Record<MouseButton,readonly [number,number]>={left:[1,2],right:[3,4],middle:[5,6]};
@@ -10,6 +10,9 @@ const button=(v:MouseButton|number):MouseButton|null=>typeof v==='number'?(['lef
 type Position = {x:number;y:number;channel:RTCDataChannel;relative?:true};
 type Basis = {width:number;height:number;physicalDisplay:PeerSnapshot['physicalDisplay'];track:MediaStreamTrack|null;displayId:number|null;channel:RTCDataChannel};
 const cancelError=()=>new Error('操作已取消');
+// Check decoded pixels before any scaling by the recognition engine.
+const usableSize=(width:number,height:number)=>width>=1280&&height>=720&&width*9===height*16;
+const usableStream=(s:PeerSnapshot)=>s.networkReady&&s.resolutionStatus!=='pending'&&usableSize(s.width,s.height);
 const sameDisplay=(a:PeerSnapshot['physicalDisplay'],b:PeerSnapshot['physicalDisplay'])=>!a&&!b||!!a&&!!b&&a.key===b.key&&a.width===b.width&&a.height===b.height;
 const displayChanged=(a:PeerSnapshot['physicalDisplay'],b:PeerSnapshot['physicalDisplay'])=>!!a&&!!b&&!sameDisplay(a,b);
 function wait(ms:number,signal?:AbortSignal):Promise<void>{return new Promise((resolve,reject)=>{if(signal?.aborted){reject(cancelError());return;}const abort=()=>{clearTimeout(id);reject(cancelError());};const id=setTimeout(()=>{signal?.removeEventListener('abort',abort);resolve();},ms);signal?.addEventListener('abort',abort,{once:true});});}
@@ -24,6 +27,7 @@ export class RemoteController {
   private nextRead=0;
   private completedRead=0;
   private lastVideoSequence=-1;
+  private stalledSequence=-1;
   private timer:ReturnType<typeof setInterval>|null=null;
   private observed:PeerSnapshot|null=null; private relativePeer:object|null=null; private relativeCapability:boolean|null=null;
   constructor(private readonly factory:()=>RemotePeer=()=>new CrossDeskPeer()){}
@@ -43,9 +47,14 @@ export class RemoteController {
       this.releaseAll();this.basis=null;this.lastPoint=null;this.lastVideoSequence=-1;
     }
     if(old?.connected&&!s.connected){this.releaseAll();this.basis=null;}
+    // Do not use the pre-outage frame when ICE recovers before video does.
+    if(!usableStream(s))this.stalledSequence=s.sequence;
+    const displayModes=old?.displayModes===s.displayModes?this.state.displayModes:
+      s.displayModes?.filter(m=>usableSize(m.width,m.height)).sort((a,b)=>a.width-b.width);
     this.observed=s;
-    this.update({connected:s.connected,networkReady:s.networkReady,frameReady:s.networkReady&&!!s.frameAt&&Date.now()-s.frameAt<=2000&&!!s.width&&!!s.height&&!!s.track,
-      phase:s.connected?'connected':s.active||this.state.phase==='connecting'?'connecting':'disconnected',
+    this.update({connected:s.connected,networkReady:s.networkReady,displayModes,resolutionStatus:s.resolutionStatus,
+      frameReady:usableStream(s)&&s.sequence!==this.stalledSequence&&!!s.frameAt&&Date.now()-s.frameAt<=2000&&!!s.width&&!!s.height&&!!s.track,
+      phase:s.connected?'connected':s.active||this.connectAbort?'connecting':'disconnected',
       width:s.width,height:s.height,frameSequence:s.sequence,displayId:s.displayId,relativePointer:this.relativeCapability,physicalDisplay:sameDisplay(this.state.physicalDisplay,s.physicalDisplay)?this.state.physicalDisplay:s.physicalDisplay});
   }
   async connect(options:ConnectOptions){
@@ -65,11 +74,20 @@ export class RemoteController {
     finally{options.signal?.removeEventListener('abort',abort);if(this.connectAbort===attempt)this.connectAbort=null;}
   }
   disconnect():Result{
-    this.generation++;this.pixels=null;this.lastVideoSequence=-1;this.connectAbort?.abort();this.connectAbort=null;
+    this.generation++;this.stalledSequence=-1;this.pixels=null;this.lastVideoSequence=-1;this.connectAbort?.abort();this.connectAbort=null;
     const result=this.releaseAll();const peer=this.peer;this.peer=null;
     if(this.timer!==null){clearInterval(this.timer);this.timer=null;}
     try{peer?.stop();}finally{this.keys.clear();this.buttons.clear();this.basis=null;this.lastPoint=null;this.observed=null;this.relativePeer=null;this.relativeCapability=null;this.update({...initial,phase:peer?'disconnected':'idle',releaseUncertain:!result.ok,error:result.reason??null});}
     return result;
+  }
+  /** Only a user selection may change the current remote monitor. */
+  requestResolution(displayKey:string,mode:DisplayMode):boolean{
+    const state=this.getState();
+    if(!state.networkReady||state.displayId===null||state.physicalDisplay?.key!==displayKey||
+       state.resolutionStatus==='pending'||!state.displayModes?.includes(mode))return false;
+    const sent=this.peer?.requestResolution?.(state.displayId,displayKey,mode)??false;
+    this.poll();
+    return sent;
   }
   getVideo(){return this.peer?.snapshot().video??null;}
   getAudioTrack(){const s=this.peer?.snapshot();return s?.connected&&s.audioTrack?.readyState==='live'?s.audioTrack:null;}
@@ -79,7 +97,7 @@ export class RemoteController {
    * @returns {Promise<Frame>} RGBA image with its original display coordinates.
    */
   async capture(options:CaptureOptions={}):Promise<Frame>{
-    const deadline=Date.now()+(options.timeoutMs??10000),generation=this.generation;
+    const deadline=Date.now()+(options.timeoutMs??Infinity),generation=this.generation;
     const previous=this.peer?.snapshot();if(!previous?.active)throw new Error('尚未连接远程桌面');
     const read=++this.nextRead;
     do{
@@ -87,22 +105,28 @@ export class RemoteController {
       this.poll();
       const s=this.peer?.snapshot();
       if(!s?.active)throw new Error('远程桌面连接已结束');
-      if(s.networkReady && s.channel && s.track?.readyState==='live' && !s.track.muted && s.video){
+      if(usableStream(s) && s.channel && s.track?.readyState==='live' && !s.track.muted && s.video){
         const age=s.frameAt===null?Infinity:Date.now()-s.frameAt;
-        const fresh=s.video.readyState>=2 && age>=0 && age<=250 && s.sequence!==this.lastVideoSequence;
+        const fresh=s.video.readyState>=2 && age>=0 && age<=250 && s.sequence!==this.stalledSequence && s.sequence!==this.lastVideoSequence;
         // Hidden tabs can stall compositor callbacks. Read the live track
         // instead, dropping its bitmap when newer decoded pixels are available.
         const bitmap=fresh?null:await trackFrame(s.track,Math.min(250,deadline-Date.now()),options.signal).catch(()=>null);
         try{
           if(options.signal?.aborted||generation!==this.generation||read<this.completedRead)throw cancelError();
           const a=this.peer?.snapshot();
-          if(!a?.networkReady||a.channel!==s.channel||a.track!==s.track||a.video!==s.video||
-             a.displayId!==s.displayId||displayChanged(a.physicalDisplay,s.physicalDisplay))throw cancelError();
+          if(!a?.active)throw new Error('远程桌面连接已结束');
+          // The track may have stalled or changed during grabFrame. Discard its
+          // pixels and sample the live session again after recovery.
+          if(!usableStream(a)||a.channel!==s.channel||a.track!==s.track||a.video!==s.video||
+             a.displayId!==s.displayId||displayChanged(a.physicalDisplay,s.physicalDisplay)){
+            await wait(50,options.signal);
+            continue;
+          }
           const updated=a.sequence>s.sequence&&a.video.readyState>=2&&a.frameAt!==null&&Date.now()-a.frameAt<=250;
           const video=fresh||updated;
           const source=video?a.video:bitmap;
           const w=video?a.video.videoWidth:bitmap?.width??0,h=video?a.video.videoHeight:bitmap?.height??0;
-          if(source && w>0 && h>0 && (!a.width||(a.width===w&&a.height===h)) && Date.now()<=deadline){
+          if(source && usableSize(w,h) && a.width===w && a.height===h && Date.now()<=deadline){
             if(w*h>8*1024*1024)throw new Error('远程画面超过 32 MiB 截图限制');
             const ctx=this.pixels??=document.createElement('canvas').getContext('2d',{willReadFrequently:true});
             if(!ctx)throw new Error('浏览器无法读取视频帧');
@@ -117,11 +141,36 @@ export class RemoteController {
           }
         }finally{bitmap?.close();}
       }
-      await wait(Math.min(10,deadline-Date.now()),options.signal);
+      await wait(Math.min(usableStream(s)?10:100,deadline-Date.now()),options.signal);
     }while(Date.now()<deadline);
     throw new Error('等待远程桌面画面超时');
   }
-  private ready():PeerSnapshot|null{this.poll();const s=this.peer?.snapshot();return s?.networkReady&&this.reliable(s.channel)&&!this.state.releaseUncertain?s:null;}
+  /** Pause new task inputs during an outage. Releases must still run immediately. */
+  async waitForInput(signal?:AbortSignal){
+    const generation=this.generation;
+    while(true){
+      if(signal?.aborted||generation!==this.generation)throw cancelError();
+      const state=this.getState();
+      if(state.phase==='disconnected'||state.phase==='error'||state.phase==='idle')throw new Error('远程桌面连接已结束');
+      if(state.frameReady)return;
+      // A hidden video can still have live frames. Probe without replacing the
+      // coordinate basis of the screenshot used to plan this input.
+      const track=this.observed?.track;
+      if(state.networkReady&&state.resolutionStatus!=='pending'&&usableSize(state.width,state.height)&&track?.readyState==='live'&&!track.muted){
+        const frame=await trackFrame(track,250,signal).catch(()=>null);
+        if(frame){
+          const {width,height}=frame;
+          frame.close();
+          this.poll();
+          const current=this.observed;
+          if(!signal?.aborted&&generation===this.generation&&current?.track===track&&usableStream(current)&&
+             width===current.width&&height===current.height)return;
+        }
+      }
+      await wait(100,signal);
+    }
+  }
+  private ready():PeerSnapshot|null{this.poll();const s=this.peer?.snapshot();return s&&usableStream(s)&&this.reliable(s.channel)&&!this.state.releaseUncertain?s:null;}
   private send(packet:Packet,channel:RTCDataChannel):Result{
     if(!this.peer?.send(packet,channel))return fail('远程输入未能发送到当前控制通道');return ok();
   }
@@ -147,7 +196,14 @@ export class RemoteController {
     const generation=this.generation,revision=this.motionRevision;const b=button(contact);if(!b||this.buttons.has(b))return fail('对应鼠标按钮不可用或仍处于按下状态');const r=this.touchDown(x1,y1,contact);if(!r.ok)return r;
     const t=performance.now();let result=ok();
     try{
-      do{if(signal?.aborted||generation!==this.generation||revision!==this.motionRevision)throw cancelError();const f=durationMs===0?1:Math.min(1,(performance.now()-t)/durationMs);result=this.touchMove(x1+(x2-x1)*f,y1+(y2-y1)*f,contact);if(!result.ok||f===1)break;await wait(Math.min(16,durationMs),signal);}while(true);
+      do{
+        if(!this.getState().frameReady)await this.waitForInput(signal);
+        if(signal?.aborted||generation!==this.generation||revision!==this.motionRevision)throw cancelError();
+        const f=durationMs===0?1:Math.min(1,(performance.now()-t)/durationMs);
+        result=this.touchMove(x1+(x2-x1)*f,y1+(y2-y1)*f,contact);
+        if(!result.ok||f===1)break;
+        await wait(Math.min(16,durationMs),signal);
+      }while(true);
     }catch(e){result=fail(e instanceof Error?e.message:'拖动失败');}
     finally{if(generation===this.generation&&revision===this.motionRevision){const up=this.touchUp(undefined,undefined,contact);if(!up.ok)result=up;}}
     return result;
@@ -163,13 +219,19 @@ export class RemoteController {
     return ok();
   }
   async waitForRelativeSupport({signal,timeoutMs=2500}:CaptureOptions={}):Promise<Result>{
-    const generation=this.generation,selected=this.peer?.snapshot().peer,deadline=Date.now()+timeoutMs;
+    const generation=this.generation,selected=this.peer?.snapshot().peer;
+    let deadline=Date.now()+timeoutMs;
     if(!selected)return fail('远程控制通道不可用');
     do{
       if(generation!==this.generation||signal?.aborted)return fail('操作已取消');
       this.poll();const s=this.peer?.snapshot();
       if(!s?.active||s.peer!==selected)return fail('远程会话已变更');
       if(this.relativeCapability===false)return fail('远端明确不支持相对鼠标协议');
+      if(!usableStream(s)){
+        try{await this.waitForInput(signal);}catch(error){return fail(String(error));}
+        deadline=Date.now()+timeoutMs;
+        continue;
+      }
       if(this.relativeCapability===true&&this.ready())return ok();
       try{await wait(25,signal);}catch(_){return fail('操作已取消');}
     }while(Date.now()<deadline);

@@ -107,7 +107,13 @@
  
    stopHeartbeat();
  
-@@ -1557,6 +1560,8 @@
+@@ -1370,3 +1373,4 @@
+       }
+-      startIceDisconnectedTimeout(peer);
++      // Embedded tasks wait for recovery until ICE fails or the session ends.
++      if (!CONFIG.thinEmbedded) startIceDisconnectedTimeout(peer);
+     } else if (state === "connected" || state === "checking" || state === "completed") {
+@@ -1557,6 +1561,8 @@
        const message = JSON.parse(data);
        if (message?.type === 3) {
          control.supportsTextFocus = message.host_info?.supports_text_focus === true;
@@ -116,7 +122,7 @@
          window.CrossDeskSessionControls?.updateMouse?.();
        }
        if (message?.type === 8) control.receiveCursorState(message.cursor_state);
-@@ -1664,6 +1669,7 @@
+@@ -1664,6 +1670,7 @@
  }
  
  function connect() {
@@ -124,7 +130,7 @@
    if (!elements.connectBtn || !elements.disconnectBtn || !elements.media) return;
    if (isConnectionSessionActive) return;
    if (!validateConnectionForm()) {
-@@ -1859,6 +1865,7 @@
+@@ -1859,6 +1866,7 @@
  }
  
  function setDisplayId() {

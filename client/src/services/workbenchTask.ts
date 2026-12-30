@@ -14,7 +14,7 @@ import { buildPiEnvVars } from '@/utils/piEnv';
 import { getInterfaceLangKey } from '@/i18n';
 import { isTauri } from '@/utils/paths';
 import { focusWindow } from '@/utils/windowUtils';
-import { startGlobalCallbackListener, waitForCtrlResult, waitForResResult, waitForTaskResult } from '@/components/connection/callbackCache';
+import { TaskResultWaitAbortedError, startGlobalCallbackListener, waitForCtrlResult, waitForResResult, waitForTaskResult } from '@/components/connection/callbackCache';
 import { maaService } from './maaService';
 import { syncDisplayProfile } from './displayProfileService';
 import { dailyWindowReserved, reserveDailyWindow } from './explorationService';
@@ -141,8 +141,9 @@ export async function runWorkbenchTask({
     else if (!poll) toast.success(`${label}完成`);
   } catch (error) {
     const message = String(error instanceof Error ? error.message : error);
-    onError?.(message, signal.aborted);
-    if (!signal.aborted) toast.error(message);
+    const cancelled = signal.aborted || error instanceof TaskResultWaitAbortedError;
+    onError?.(message, cancelled);
+    if (!cancelled) toast.error(message);
   } finally {
     window.clearInterval(timer);
     stopKeepAlive?.();

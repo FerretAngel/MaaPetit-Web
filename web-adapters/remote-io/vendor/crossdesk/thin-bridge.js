@@ -39,10 +39,12 @@
     const mode = pc?.crossdeskDisplayResolutions?.display(displayId);
     const connected = Boolean(isConnectionSessionActive && channel?.readyState === 'open' && ice !== 'failed' && ice !== 'closed');
     return {
-      active: isConnectionSessionActive,
+      active: isConnectionSessionActive && ice !== 'closed' && ice !== 'failed',
       channel: channel?.readyState === 'open' ? channel : null,
       peer: pc,
       displayId, physicalDisplay: mode ? {key:mode.display_key,width:mode.width,height:mode.height} : null,
+      displayModes: mode?.modes,
+      resolutionStatus: pc?.crossdeskDisplayResolutions?.state.status,
       track: current,
       relative: control.supportsRelativeMouse,
       ice, connected, networkReady: connected && (ice === 'connected' || ice === 'completed'),
@@ -94,6 +96,10 @@
   window.ThinCrossDeskPeer = {
     start, stop, snapshot,
     onBeforeChange(listener) { beforeChange = listener; },
+    requestResolution(id, key, mode) {
+      if (!pc?.crossdeskDisplayResolutions) return false;
+      return window.CrossDeskSession.requestDisplayResolution(pc.crossdeskDisplayResolutions, id, key, mode);
+    },
     send(action, channel) { return control.dataChannel === channel && channel?.readyState === 'open' && control.send(action) === true; }
   };
 })();

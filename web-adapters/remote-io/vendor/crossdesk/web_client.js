@@ -1371,7 +1371,8 @@ function createPeerConnection() {
         elements.connectingMessageText.textContent = "连接已断开，正在恢复...";
         elements.connectingOverlay.style.display = "flex";
       }
-      startIceDisconnectedTimeout(peer);
+      // Embedded tasks wait for recovery until ICE fails or the session ends.
+      if (!CONFIG.thinEmbedded) startIceDisconnectedTimeout(peer);
     } else if (state === "connected" || state === "checking" || state === "completed") {
       if (state === "connected" || state === "completed") {
         clearConnectionTimeout();

@@ -16,7 +16,7 @@
 
 namespace {
 using J=json::value;
-using Clock=std::chrono::steady_clock;
+
 struct Command { std::string token, op, payload; std::vector<uint8_t> image; };
 struct Session {
  MaaTasker* tasker=nullptr; MaaController* controller=nullptr; MaaResource* resource=nullptr;
@@ -63,8 +63,8 @@ MaaBool connected(void* p){return static_cast<Session*>(p)->online;}
 MaaBool uuid(void* p,MaaStringBuffer* out){auto& s=*static_cast<Session*>(p);std::lock_guard lk(s.mx);return MaaStringBufferSet(out,s.connection_id.c_str());}
 MaaControllerFeature features(void*){return MaaControllerFeature_UseMouseDownAndUpInsteadOfClick | MaaControllerFeature_UseKeyboardDownAndUpInsteadOfClick;}
 // Native controller work executes on the C++ worker, while the browser main
-// thread services this request. The deadline is for a broken host RPC only,
-// not a per-task/scene deadline. Individual actual IO failures return false.
+// thread services this request. Live WebRTC I/O can wait for recovery until
+// stop wakes the worker. Cleanup ignores cancellation, so keep it bounded.
 bool host_request(Session& s,J request,bool cleanup,Session::Reply* result=nullptr){
  std::unique_lock lk(s.mx);
  if(s.closing||s.overflow||(!cleanup&&s.cancelled)||s.events.size()>=4096)return false;
@@ -72,8 +72,9 @@ bool host_request(Session& s,J request,bool cleanup,Session::Reply* result=nullp
  s.host_requests.emplace(id,Session::Reply{});
  request["id"]=id;request["cleanup"]=cleanup;
  enqueue(s,std::move(request));
- auto deadline=Clock::now()+std::chrono::seconds(30);
- s.cv.wait_until(lk,deadline,[&]{return s.closing||(!cleanup&&s.cancelled)||s.host_requests.at(id).ready;});
+ auto done=[&]{return s.closing||(!cleanup&&s.cancelled)||s.host_requests.at(id).ready;};
+ if(cleanup)s.cv.wait_for(lk,std::chrono::seconds(30),done);
+ else s.cv.wait(lk,done);
  auto reply=std::move(s.host_requests.at(id));s.host_requests.erase(id);
  bool ok=reply.ready&&reply.accepted&&!s.closing&&(cleanup||!s.cancelled);
  if(ok&&result)*result=std::move(reply);

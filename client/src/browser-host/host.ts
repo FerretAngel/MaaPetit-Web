@@ -54,7 +54,6 @@ interface RuntimeHost {
   setInference(options: ReturnType<typeof browserInference>): Promise<void>;
   prepareResources(): Promise<unknown>;
   runTask(entry:string, overrides:unknown, options:{signal:AbortSignal}):Promise<unknown>;
-  stop(): Promise<unknown>|unknown;
   getState(): unknown;
   dispose(): Promise<unknown>|unknown;
 }
@@ -79,6 +78,7 @@ function runtimeEvent(event:unknown) {
     if(e.name==='Resource.Loading.Succeeded')loadedResourceEvidence=evidence;
   }
   if(!owner)return;
+  if(states.get(owner)?.abort?.signal.reason==='manual' && e.kind==='ioError' && e.operation!=='ReleaseAll')return;
   if(e.kind==='event' && typeof e.name==='string'){
     // The queue assigns the original host-facing task identifier; retain all other Maa details.
     let details=asObject(typeof e.details==='string'?JSON.parse(e.details):e.details);
@@ -133,17 +133,21 @@ let previousConnection = remoteController.getState().connected;
 let previousPhase = remoteController.getState().phase;
 let priorRemoteKey='';
 if(isBrowserHost())remoteController.subscribe(remote=>{
-  const key=JSON.stringify([remote.phase,remote.connected,remote.networkReady,remote.frameReady,remote.width,remote.height,remote.releaseUncertain,remote.relativePointer]);
+  const key=JSON.stringify([remote.phase,remote.networkReady,remote.releaseUncertain]);
   if(key!==priorRemoteKey){
     priorRemoteKey=key;
     const event={time:new Date().toISOString(),phase:remote.phase,connected:remote.connected,networkReady:remote.networkReady,frameReady:remote.frameReady,width:remote.width,height:remote.height,relativePointer:remote.relativePointer,releaseUncertain:remote.releaseUncertain};
     void workspace().update('logs/browser-connection.json',old=>encoder.encode(JSON.stringify([...(old?JSON.parse(decoder.decode(old)):[]),event].slice(-1000)))).catch(()=>{});
-    if(remote.phase!=='idle')for(const id of states.keys())output(id,'CrossDesk '+JSON.stringify(event),'stdout');
   }
   if (previousConnection===remote.connected && previousPhase===remote.phase) return;
   previousConnection=remote.connected;previousPhase=remote.phase;
   for(const [id,s] of states){
-    if(remote.phase==='disconnected'||remote.phase==='error'){s.resource=false;loadedResourceEvidence=undefined;s.abort?.abort();}
+    if(remote.phase==='disconnected'||remote.phase==='error'){
+      s.resource=false;
+      loadedResourceEvidence=undefined;
+      s.abort?.abort('disconnected');
+      if(s.active&&owner!==id){s.active=null;s.abort=undefined;s.overall='Failed';changed(id,'run-finished');}
+    }
     changed(id,'controller');
   }
 });
@@ -155,10 +159,11 @@ function newRun(id:string,s:Instance){
 async function stop(id:string,s:Instance){
   if(!s.active)return 'noLongerActive';
   if(s.abort?.signal.aborted)return 'alreadyStopping';
-  s.abort?.abort();
-  if(owner===id)await (await runtime)?.stop();
-  else {s.active=null;s.overall='Failed';changed(id,'run-finished');}
-  changed(id,'stopping');return 'requested';
+  // runTask already forwards this signal to the native tasker.
+  s.abort?.abort('manual');
+  changed(id,'stopping');
+  if(owner!==id){s.active=null;s.abort=undefined;s.overall=null;changed(id,'run-finished');}
+  return 'requested';
 }
 function queue(id:string,s:Instance,tasks:Task[]){
   if(!remoteController.getState().connected)throw new Error('尚未连接 CrossDesk 设备');
@@ -178,12 +183,16 @@ function queue(id:string,s:Instance,tasks:Task[]){
         const task=s.tasks.get(taskId)!;currentId=taskId;currentEntry=task.entry;nativeId=undefined;terminal=undefined;s.statuses[taskId]='running';s.overall='Running';changed(id,'task-started');
         try{
           const result=await engine.runTask(task.entry,JSON.parse(task.pipeline_override||'{}'),{signal});
+          if(signal.aborted)break;
           const r=asObject(result);
-          const succeeded=!signal.aborted&&r.status===3000&&r.state==='completed';
+          const succeeded=r.status===3000&&r.state==='completed';
           s.statuses[taskId]=succeeded?'succeeded':'failed';
           allSucceeded &&= succeeded;
           if(!succeeded)output(id,typeof r.reason==='string'?r.reason:'任务执行未成功');
-        }catch(error){s.statuses[taskId]='failed';allSucceeded=false;output(id,error instanceof Error?error.message:String(error));}
+        }catch(error){
+          if(signal.aborted)break;
+          s.statuses[taskId]='failed';allSucceeded=false;output(id,error instanceof Error?error.message:String(error));
+        }
         // The shared native task has completed and original Python writes have
         // now committed. Deliver its terminal callback only at this point.
         const observed=terminal as {name:string;details:Record<string,unknown>}|undefined;
@@ -192,14 +201,31 @@ function queue(id:string,s:Instance,tasks:Task[]){
         else {s.statuses[taskId]='failed';allSucceeded=false;callback(id,'Tasker.Task.Failed',{entry:task.entry,task_id:taskId,reason:'原引擎未返回终态回调'});}
         s.index++;changed(id,'task-progress');
       }
-    }catch(error){allSucceeded=false;output(id,error instanceof Error?error.message:String(error));}
-    finally{
-      for(const taskId of ids)if(s.statuses[taskId]==='pending'||s.statuses[taskId]==='running'){
-        s.statuses[taskId]='failed';callback(id,'Tasker.Task.Failed',{entry:s.tasks.get(taskId)?.entry,task_id:taskId,reason:signal.aborted?'任务已停止':'原任务未能启动'});
+    }catch(error){
+      allSucceeded=false;
+      if(!signal.aborted)output(id,error instanceof Error?error.message:String(error));
+    }finally{
+      const stopped=signal.reason==='manual';
+      const completed=allSucceeded&&!signal.aborted;
+      for(const taskId of ids){
+        if(s.statuses[taskId]!=='pending'&&s.statuses[taskId]!=='running')continue;
+        const details={entry:s.tasks.get(taskId)?.entry,task_id:taskId};
+        if(stopped){
+          s.statuses[taskId]='idle';
+          callback(id,'Tasker.Task.Stopped',details);
+        }else{
+          s.statuses[taskId]='failed';
+          callback(id,'Tasker.Task.Failed',{...details,reason:signal.aborted?'WebRTC 连接已结束':'原任务未能启动'});
+        }
       }
-      s.overall=allSucceeded?'Succeeded':'Failed';
+      s.overall=stopped?null:completed?'Succeeded':'Failed';
       if(run) {
-        const item={id:run.id,instance:id,startedAt:run.startedAt,finishedAt:Date.now(),trigger:run.trigger,outcome:signal.aborted?'stopped':allSucceeded?'completed':'failed',tasks:ids.map(key=>[key,s.statuses[key]==='succeeded'?'Succeeded':'Failed']),expected:ids.length};
+        const item={
+          id:run.id,instance:id,startedAt:run.startedAt,finishedAt:Date.now(),trigger:run.trigger,
+          outcome:stopped?'stopped':completed?'completed':'failed',
+          tasks:ids.map(key=>[key,s.statuses[key]==='idle'?'Stopped':s.statuses[key]==='succeeded'?'Succeeded':'Failed']),
+          expected:ids.length,
+        };
         if (!isPages) {
           const entries = ids.map(key => s.tasks.get(key)!.entry);
           void localConfig().then(config => notifyRun(config, item.outcome, entries))
@@ -214,7 +240,7 @@ function queue(id:string,s:Instance,tasks:Task[]){
   return {taskIds:ids};
 }
 async function pngResponse(){
-  const frame=await remoteController.capture();
+  const frame=await remoteController.capture({timeoutMs:10000});
   const canvas=document.createElement('canvas');canvas.width=frame.width;canvas.height=frame.height;
   const ctx=canvas.getContext('2d');if(!ctx)throw new Error('无法读取画面');
   ctx.putImageData(new ImageData(new Uint8ClampedArray(frame.rgba),frame.width,frame.height),0,0);

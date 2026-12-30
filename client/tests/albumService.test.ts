@@ -94,7 +94,8 @@ vi.mock('../src/services/maaService', () => ({
 vi.mock('@/stores/appStore', () => ({
   useAppStore: { getState: () => mocks.appState },
 }));
-vi.mock('@/components/connection/callbackCache', () => ({
+vi.mock('@/components/connection/callbackCache', async importOriginal => ({
+  ...await importOriginal<typeof import('@/components/connection/callbackCache')>(),
   startGlobalCallbackListener: mocks.startGlobalCallbackListener,
   waitForCtrlResult: mocks.waitForCtrlResult,
   waitForResResult: mocks.waitForResResult,

@@ -11,7 +11,7 @@ function fixture(){
  const window={CROSSDESK_CONFIG:{thinEmbedded:true},matchMedia:()=>({matches:false}),PointerEvent:function(){}};
  vm.runInNewContext(official,{window,document,console,Date,setTimeout,clearTimeout});
  const control=window.CrossDeskControl,messages=[],channel=fakeChannel(messages);
- const snap={active:true,connected:true,networkReady:true,channel,peer:{},track:{readyState:'live',muted:false},displayId:0,physicalDisplay:null,relative:null,ice:'connected',width:704,height:396,sequence:1,frameAt:Date.now(),video:{videoWidth:704,videoHeight:396,readyState:2},audioTrack:null};
+ const snap={active:true,connected:true,networkReady:true,channel,peer:{},track:{readyState:'live',muted:false},displayId:0,physicalDisplay:null,relative:null,ice:'connected',width:1280,height:720,sequence:1,frameAt:Date.now(),video:{videoWidth:1280,videoHeight:720,readyState:2},audioTrack:null};
  control.setDataChannel(channel);
  let beforeChange;
  const peer={snapshot:()=>({...snap}),start:async()=>{},stop:()=>{beforeChange?.();snap.active=false;},onBeforeChange(fn){beforeChange=fn;},send(p,c){return control.dataChannel===c&&c.readyState==='open'&&control.send(p)===true;}};
@@ -34,11 +34,11 @@ test('unknown relative capability never blocks absolute clicks; no blind relativ
  finally{f.ctl.disconnect();}
 });
 test('same-track decoder resize uses last raw capture coordinate basis once; temporary pause remains connected and capture waits',async()=>{
- const f=fixture();await connect(f);try{const old=await f.ctl.capture();assert.equal(old.width,704);f.snap.width=832;f.snap.height=468;f.snap.video.videoWidth=832;f.snap.video.videoHeight=468;f.snap.sequence++;f.snap.frameAt=Date.now();assert.equal(f.ctl.click(351,197).ok,true);assert.equal(f.messages[0].mouse.x,351.5/704);assert.equal((await f.ctl.capture()).width,832);assert.equal(f.ctl.click(415,233).ok,true);assert.equal(f.messages[2].mouse.x,415.5/832);f.snap.frameAt=Date.now()-5000;const promise=f.ctl.capture({timeoutMs:1000});assert.equal(f.ctl.getState().connected,true);assert.equal(f.ctl.getState().frameReady,false);setTimeout(()=>{f.snap.sequence++;f.snap.frameAt=Date.now();},80);assert.equal((await promise).width,832);}
+ const f=fixture();await connect(f);try{const old=await f.ctl.capture();assert.equal(old.width,1280);f.snap.width=1600;f.snap.height=900;f.snap.video.videoWidth=1600;f.snap.video.videoHeight=900;f.snap.sequence++;f.snap.frameAt=Date.now();assert.equal(f.ctl.click(351,197).ok,true);assert.equal(f.messages[0].mouse.x,351.5/1280);assert.equal((await f.ctl.capture()).width,1600);assert.equal(f.ctl.click(415,233).ok,true);assert.equal(f.messages[2].mouse.x,415.5/1600);f.snap.frameAt=Date.now()-5000;const promise=f.ctl.capture({timeoutMs:1000});assert.equal(f.ctl.getState().connected,true);assert.equal(f.ctl.getState().frameReady,false);setTimeout(()=>{f.snap.sequence++;f.snap.frameAt=Date.now();},80);assert.equal((await promise).width,1600);}
  finally{f.ctl.disconnect();}
 });
 test('normal stop releases last accepted key and drag position exactly once; no remote physical ACK required',async()=>{
- const f=fixture();await connect(f);try{await f.ctl.capture();f.ctl.touchDown(10,20);f.ctl.touchMove(50,60);f.ctl.keyDown(87);f.ctl.keyDown(160);assert.equal(f.ctl.releaseAll().ok,true);const n=f.messages.length;assert.equal(f.ctl.releaseAll().ok,true);assert.equal(f.messages.length,n);const ups=f.messages.slice(-3);assert.equal(ups[0].mouse.flag,2);assert.equal(ups[0].mouse.x,50.5/704);assert.deepEqual(ups.slice(1).map(a=>a.keyboard),[{key_value:87,flag:1},{key_value:160,flag:1}]);assert.equal(f.ctl.getState().releaseUncertain,false);assert.equal(f.ctl.keyDown(65).ok,true);}
+ const f=fixture();await connect(f);try{await f.ctl.capture();f.ctl.touchDown(10,20);f.ctl.touchMove(50,60);f.ctl.keyDown(87);f.ctl.keyDown(160);assert.equal(f.ctl.releaseAll().ok,true);const n=f.messages.length;assert.equal(f.ctl.releaseAll().ok,true);assert.equal(f.messages.length,n);const ups=f.messages.slice(-3);assert.equal(ups[0].mouse.flag,2);assert.equal(ups[0].mouse.x,50.5/1280);assert.deepEqual(ups.slice(1).map(a=>a.keyboard),[{key_value:87,flag:1},{key_value:160,flag:1}]);assert.equal(f.ctl.getState().releaseUncertain,false);assert.equal(f.ctl.keyDown(65).ok,true);}
  finally{f.ctl.disconnect();}
 });
 test('channel replacement cleanup does not send release to new device; true failed release is explicit',async()=>{
@@ -71,9 +71,9 @@ test('hidden video uses the live track and rejects frames after disconnect',asyn
  let closed=0;
  try{
   f.snap.frameAt=Date.now()-20000;
-  global.ImageCapture=class{async grabFrame(){return {width:704,height:396,close(){closed++}}}};
-  assert.equal((await f.ctl.capture({timeoutMs:300})).width,704);
-  global.ImageCapture=class{async grabFrame(){f.ctl.disconnect();return {width:704,height:396,close(){closed++}}}};
+  global.ImageCapture=class{async grabFrame(){return {width:1280,height:720,close(){closed++}}}};
+  assert.equal((await f.ctl.capture({timeoutMs:300})).width,1280);
+  global.ImageCapture=class{async grabFrame(){f.ctl.disconnect();return {width:1280,height:720,close(){closed++}}}};
   await assert.rejects(f.ctl.capture({timeoutMs:300}),/取消/);
   assert.equal(closed,2);
  }finally{delete global.ImageCapture;f.ctl.disconnect()}
@@ -107,9 +107,100 @@ test('a slow bitmap cannot replace coordinates from a more recent capture',async
   const old=f.ctl.capture({timeoutMs:300});
   f.snap.sequence++;f.snap.frameAt=Date.now();
   const frame=await f.ctl.capture();
-  finish({width:704,height:396,close(){closed=true;}});
+  finish({width:1280,height:720,close(){closed=true;}});
   await assert.rejects(old,/取消/);
   assert.equal(closed,true);
   assert.equal(frame.sequence,f.snap.sequence);
  }finally{delete global.ImageCapture;f.ctl.disconnect();}
+});
+test('ICE drop during grabFrame discards the stale bitmap and waits for live video',async()=>{
+ const f=fixture();await connect(f);
+ let closed=false;
+ try{
+  f.snap.frameAt=Date.now()-5000;
+  global.ImageCapture=class{async grabFrame(){
+   f.snap.networkReady=false;
+   f.snap.track.muted=true;
+   return {width:1280,height:720,close(){closed=true;}};
+  }};
+  const pending=f.ctl.capture({timeoutMs:Infinity});
+  await new Promise(resolve=>setTimeout(resolve,80));
+  assert.equal(closed,true);
+  f.snap.networkReady=true;
+  f.snap.track.muted=false;
+  f.snap.sequence++;
+  f.snap.frameAt=Date.now();
+  assert.equal((await pending).sequence,2);
+ }finally{delete global.ImageCapture;f.ctl.disconnect();}
+});
+test('offline task capture and input waits abort promptly or end on session closure',async()=>{
+ const f=fixture();await connect(f);
+ try{
+  Object.assign(f.snap,{connected:false,networkReady:false,ice:'disconnected'});
+  const controller=new AbortController();
+  const capture=f.ctl.capture({signal:controller.signal,timeoutMs:Infinity});
+  const input=f.ctl.waitForInput(controller.signal);
+  assert.equal(f.ctl.getState().phase,'connecting');
+  controller.abort();
+  await Promise.all([assert.rejects(capture,/取消/),assert.rejects(input,/取消/)]);
+  const pending=f.ctl.capture({timeoutMs:Infinity});
+  f.snap.active=false;
+  await assert.rejects(pending,/连接已结束/);
+  assert.equal(f.ctl.getState().phase,'disconnected');
+ }finally{f.ctl.disconnect();}
+});
+test('input resumes only after video catches up with the recovered connection',async()=>{
+ const f=fixture();await connect(f);
+ try{
+  f.snap.networkReady=false;
+  const pending=f.ctl.waitForInput();
+  f.snap.networkReady=true;
+  assert.equal(f.ctl.getState().frameReady,false);
+  f.snap.sequence++;
+  f.snap.frameAt=Date.now();
+  await pending;
+  assert.equal(f.ctl.keyDown(87).ok,true);
+ }finally{f.ctl.disconnect();}
+});
+test('only an explicit selection changes a supported 16:9 display mode',async()=>{
+ const f=fixture(), requests=[];
+ f.snap.physicalDisplay={key:'primary',width:1920,height:1200};
+ f.snap.displayModes=[[1920,1080],[1280,800],[1280,720],[960,540]].map(([width,height])=>({width,height}));
+ f.peer.requestResolution=(...args)=>{requests.push(args);f.snap.resolutionStatus='pending';return true;};
+ await connect(f);
+ try{
+  const modes=f.ctl.getState().displayModes;
+  assert.deepEqual(modes.map(m=>m.width),[1280,1920]);
+  assert.equal(f.ctl.requestResolution('other',modes[0]),false);
+  assert.equal(f.ctl.requestResolution('primary',f.snap.displayModes[1]),false);
+  assert.deepEqual(requests,[]);
+  assert.equal(f.ctl.requestResolution('primary',modes[0]),true);
+  assert.equal(f.ctl.getState().frameReady,false);
+  assert.equal(f.ctl.requestResolution('primary',modes[1]),false);
+  assert.deepEqual(requests,[[0,'primary',{width:1280,height:720}]]);
+ }finally{f.ctl.disconnect();}
+});
+test('task ignores low-resolution and non-16:9 frames until raw video recovers',async()=>{
+ const f=fixture();await connect(f);
+ const resize=(width,height)=>{
+  Object.assign(f.snap,{width,height,sequence:f.snap.sequence+1,frameAt:Date.now()});
+  Object.assign(f.snap.video,{videoWidth:width,videoHeight:height});
+ };
+ try{
+  resize(960,540);
+  assert.equal(f.ctl.getState().frameReady,false);
+  const capture=f.ctl.capture({timeoutMs:1500});
+  let resumed=false;
+  const input=f.ctl.waitForInput().then(()=>{resumed=true;});
+  await new Promise(resolve=>setTimeout(resolve,120));
+  resize(1920,1200);
+  assert.equal(f.ctl.getState().frameReady,false);
+  assert.equal(f.ctl.keyDown(87).ok,false);
+  await new Promise(resolve=>setTimeout(resolve,120));
+  assert.equal(resumed,false);
+  resize(1280,720);
+  assert.equal((await capture).width,1280);
+  await input;
+  assert.equal(f.ctl.getState().frameReady,true);
+ }finally{f.ctl.disconnect();}
 });

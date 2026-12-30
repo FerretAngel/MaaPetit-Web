@@ -258,7 +258,7 @@ export function useMaaCallbackLogger() {
                 display: instance?.isRunning ? instance.runFrameSize : undefined,
               });
             } else if (run?.taskId === details.task_id &&
-              (message === 'Tasker.Task.Failed' || message === 'Tasker.Task.Succeeded')) {
+              (message === 'Tasker.Task.Failed' || message === 'Tasker.Task.Succeeded' || message === 'Tasker.Task.Stopped')) {
               runs.delete(owner);
             } else {
               run = undefined;

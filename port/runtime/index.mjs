@@ -66,6 +66,8 @@ export async function rawModelRpc(host,models,request){
 async function perform(remote,e,signal){
  const {x,y,x2,y2,key,contact,dx,dy,duration,text}=e;
  if(signal?.aborted)return {ok:false,reason:'Cancelled'};
+ if(!e.cleanup)await remote.waitForInput?.(signal);
+ if(signal?.aborted)return {ok:false,reason:'Cancelled'};
  switch(e.type){
   case 'Click':return remote.click(x,y,['left','right','middle'][contact??0]);
   case 'Swipe':return remote.swipe(x,y,x2,y2,duration,contact??0,signal);
@@ -120,9 +122,21 @@ export async function createBrowserRuntimeHost({remote,storage,assets={},inferen
  const modelHost=createModelHost({loadModel,models:manifest.models,workerFactory:assets.modelWorkerFactory,inference,onEvent});
  const modelRpc=p=>rawModelRpc(modelHost,manifest.models,p);
  const jobs=new Map();let jobSerial=0;
- const connection=()=>remote.getState().connected;
+ const connection=()=>{
+  const state=remote.getState();
+  return state.connected || (!!current && state.phase==='connecting');
+ };
  let lastRemote=remote.getState();
- const unsubscribe=remote.subscribe?.(()=>{const now=remote.getState();if(lastRemote.connected&&(!now.connected||now.displayId!==lastRemote.displayId)){engineDirty=true;resourcesLoaded=false;if(current){current.abort();engine?.stop();}}lastRemote=now;});
+ const unsubscribe=remote.subscribe?.(()=>{
+  const now=remote.getState();
+  const ended=!now.connected&&now.phase!=='connecting';
+  if((lastRemote.connected||lastRemote.phase==='connecting')&&(ended||now.displayId!==lastRemote.displayId)){
+   engineDirty=true;
+   resourcesLoaded=false;
+   current?.abort();
+  }
+  lastRemote=now;
+ });
  const capture=options=>remote.capture(options);
  async function initialize(){
   const workspace=await storage.begin();
@@ -160,6 +174,10 @@ export async function createBrowserRuntimeHost({remote,storage,assets={},inferen
     if(p.op==='relativeButton'||p.op==='scroll'){
      const signal=current?.signal;
      if(signal?.aborted&&(p.op==='scroll'||p.down))return false;
+     if(p.op==='scroll'||p.down){
+      await remote.waitForInput?.(signal);
+      if(signal?.aborted||signal!==current?.signal)return false;
+     }
      if(p.op==='relativeButton'&&p.down){
       const support=await remote.waitForRelativeSupport?.({signal});
       if(signal?.aborted||signal!==current?.signal)return false;
@@ -247,7 +265,7 @@ export async function createBrowserRuntimeHost({remote,storage,assets={},inferen
    if(disposed||running||preparing)throw Error('Original Tasker busy or disposed');
    if(!connection())throw Error('Remote control disconnected');
    running=true;current=new AbortController();
-   const cancelled=()=>{current?.abort();engine?.stop();const released=remote.releaseAll();if(released?.ok===false)onEvent({kind:'ioError',operation:'ReleaseAll',message:released.reason,error:released.reason});};
+   const cancelled=()=>{current?.abort();const released=remote.releaseAll();if(released?.ok===false)onEvent({kind:'ioError',operation:'ReleaseAll',message:released.reason,error:released.reason});};
    signal?.addEventListener('abort',cancelled,{once:true});
    if(signal?.aborted)cancelled();
    try{

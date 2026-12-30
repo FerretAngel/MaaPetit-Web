@@ -13,6 +13,7 @@ import { buildPiEnvVars } from '@/utils/piEnv';
 import { getInterfaceLangKey } from '@/i18n';
 import { isTauri } from '@/utils/paths';
 import {
+  TaskResultWaitAbortedError,
   startGlobalCallbackListener,
   waitForCtrlResult,
   waitForResResult,
@@ -216,7 +217,7 @@ async function runMinimapNav(signal: AbortSignal): Promise<void> {
     await waitForTaskResult(ids[0], { signal });
     cleanup = 'collect';
   } catch (error) {
-    if (!signal.aborted) {
+    if (!signal.aborted && !(error instanceof TaskResultWaitAbortedError)) {
       toast.error(String(error instanceof Error ? error.message : error));
     }
   } finally {
