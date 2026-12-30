@@ -82,5 +82,6 @@ SKILL.md
 # Browser distribution and reproducible intermediate assets
 /client/dist-browser/
 /port/runtime/assets/
+/port/engine/build/
 /port/engine/wasm/engine.js
 /port/engine/wasm/engine.wasm

@@ -55,6 +55,7 @@ export async function createBrowserRuntimeHost({remote,storage,assets={},onEvent
  const mResponse=await fetch(rootURL(assetRoot+'/manifest.json'));
  if(!mResponse.ok)throw Error('Original asset manifest unavailable');
  const manifest=await mResponse.json();
+ if(manifest.runtimeError)throw Error(manifest.runtimeError);
  const getFile=path=>fetchBytes(rootURL(projectRoot+'/'+path));
  const audioHost=createAudioHost({remote,onEvent});
  const modelHost=createModelHost({loadModel:getFile,workerFactory:assets.modelWorkerFactory});

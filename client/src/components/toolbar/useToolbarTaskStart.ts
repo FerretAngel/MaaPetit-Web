@@ -1,3 +1,4 @@
+import { ensureCrossDeskConnection } from '@/browser-host/crossDeskConnection';
 import { prepareAudio } from '@/browser-host/audio';
 import { isBrowserHost, isBrowserProcessTask } from '@/browser-host/mode';
 import { useState, useEffect, useRef, useCallback } from 'react';
@@ -845,7 +846,7 @@ export function useToolbarTaskStart(
 
         // 如果未连接（或需要重连），尝试自动连接
         if (!isTargetConnected || needsReconnect) {
-          if (isBrowserHost()) return failStart('请先在连接设置连接 CrossDesk 设备');
+          if (isBrowserHost()) return failStart('远程桌面已断开，请重新启动任务。');
           const controllerType = controller?.type;
 
           await ensureMaaInitialized();
@@ -1193,6 +1194,17 @@ export function useToolbarTaskStart(
       };
 
       try {
+        // 在创建运行记录和执行前置动作之前等待远程桌面，取消时不占用实例。
+        if (isBrowserHost()) {
+          onPhaseChange?.('connecting');
+          if (!await ensureCrossDeskConnection()) {
+            lastStartCancelledRef.current = true;
+            onPhaseChange?.('idle');
+            return 'cancelled';
+          }
+          isTargetConnected = true;
+          setInstanceConnectionStatus(targetId, 'Connected');
+        }
         releaseExploration = await reserveDailyWindow();
         runId = await maaService.beginManual(targetId, options?.desktopStartup);
         // 在写入本地运行态与前置控制态前立即登记保护，防止切回前台时已在途的旧空闲快照

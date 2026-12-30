@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react';
+/** 浏览器远程连接设置、首次引导和任务启动弹窗共用的连接表单。 */
+import { useEffect, useState, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { AlertCircle, Loader2, Settings2, Wifi, WifiOff, CheckCircle } from 'lucide-react';
 import { getInterfaceLangKey } from '@/i18n';
@@ -10,10 +11,87 @@ import { resolveI18nText } from '@/services/contentResolver';
 import type { ConnectionPanelProps } from '@/components/connection/ConnectionPanel';
 import { remoteController } from '../../../web-adapters/remote-io';
 import { setBrowserConnection } from './host';
-import { readSavedConnection, saveConnection, forgetConnectionPassword } from './connectionCredentials';
+import { forgetConnectionPassword } from './connectionCredentials';
+import { DialogFrame } from '@/components/ui/DialogFrame';
+import {
+  cancelCrossDeskPrompt, connectCrossDesk, loadCrossDeskForm, useCrossDeskForm,
+} from './crossDeskConnection';
 
-/** Original connection panel shell. Only the native device-selection fields
- * are replaced with the actual remote-desktop authentication form. */
+/**
+ * 编辑本次连接的设备和密码，并按用户选择记住凭据。
+ * @param {object} props 表单设置。
+ * @param {React.RefObject<HTMLInputElement | null>} [props.initialFocusRef] 任务弹窗传入的初始焦点引用。
+ * @returns {JSX.Element} 连接表单。
+ */
+function CrossDeskLogin({ initialFocusRef }: { initialFocusRef?: React.RefObject<HTMLInputElement | null> }) {
+  const { t } = useTranslation();
+  const { deviceId, password, remember, busy, ready, error } = useCrossDeskForm();
+  const update = useCrossDeskForm.setState;
+  const disabled = busy || !ready;
+  const forTask = !!initialFocusRef;
+  const focusPassword = useRef(!!deviceId.trim()).current;
+  return (
+    <form className="space-y-3" onSubmit={event => {
+      event.preventDefault();
+      void connectCrossDesk();
+    }}>
+      <label className="block text-body text-text-primary">
+        设备 ID
+        <input ref={focusPassword ? undefined : initialFocusRef} required name="username" autoComplete="username"
+          className="mp-input mt-1 w-full" value={deviceId} disabled={disabled}
+          onChange={event => update({ deviceId: event.target.value, error: '' })} />
+      </label>
+      <label className="block text-body text-text-primary">
+        连接密码
+        <input ref={focusPassword ? initialFocusRef : undefined} required name="password" type="password"
+          autoComplete="current-password" className="mp-input mt-1 w-full" value={password}
+          placeholder="请输入 6 位密码" disabled={disabled}
+          onChange={event => update({ password: event.target.value, error: '' })} />
+      </label>
+      <label className="flex items-center gap-2 text-caption text-text-secondary">
+        <input type="checkbox" checked={remember} disabled={disabled} onChange={event => {
+          const checked = event.target.checked;
+          update({ remember: checked });
+          if (!checked) void forgetConnectionPassword().catch(() => update({ error: '无法清除本机已保存的密码。' }));
+        }} />
+        在此浏览器记住密码
+      </label>
+      {error && <div role="alert" className="flex items-center gap-2 text-error text-body">
+        <AlertCircle className="size-4 shrink-0" />{error}
+      </div>}
+      <div className="flex justify-end gap-2">
+        {forTask && <button type="button" className="mp-btn mp-btn-ghost" onClick={cancelCrossDeskPrompt}>取消</button>}
+        <button type="submit" className={clsx('mp-btn mp-btn-primary', !forTask && 'w-full')}
+          disabled={disabled || !deviceId.trim() || !password}>
+          {busy && <Loader2 className="size-4 animate-spin" />}
+          {busy ? t('controller.connecting') : forTask ? '连接并启动任务' : '连接'}
+        </button>
+      </div>
+    </form>
+  );
+}
+
+/**
+ * 仅在缺少凭据或自动连接失败时，询问用户是否继续本次任务。
+ * @returns {JSX.Element} 任务连接弹窗。
+ */
+export function CrossDeskConnectionDialog() {
+  const open = useCrossDeskForm(state => !!state.prompt);
+  const initialFocusRef = useRef<HTMLInputElement>(null);
+  return (
+    <DialogFrame open={open} title="连接远程桌面" width={408} closeLabel="关闭"
+      description="连接运行游戏的电脑后，任务将自动启动。"
+      onClose={cancelCrossDeskPrompt} initialFocusRef={initialFocusRef} bodyClassName="pb-5">
+      <CrossDeskLogin initialFocusRef={initialFocusRef} />
+    </DialogFrame>
+  );
+}
+
+/**
+ * 在首次引导和连接设置中显示远程会话与原项目资源选项。
+ * @param {ConnectionPanelProps} props 面板的挂载位置、展开状态和标识。
+ * @returns {JSX.Element | null} 当前配置的连接面板。
+ */
 export function CrossDeskConnectionPanel({portalTarget, headless=false, forceExpanded=false, panelId='connection-panel'}:ConnectionPanelProps){
   const {t}=useTranslation();
   const activeId=useAppStore(s=>s.activeInstanceId);
@@ -28,18 +106,10 @@ export function CrossDeskConnectionPanel({portalTarget, headless=false, forceExp
   const setController=useAppStore(s=>s.setSelectedController);
   const setResource=useAppStore(s=>s.setSelectedResource);
   const [remote,setRemote]=useState(()=>remoteController.getState());
-  const [deviceId,setDeviceId]=useState('');
-  const [password,setPassword]=useState('');
-  const [remember,setRemember]=useState(false);
-  const [error,setError]=useState('');
-  const [busy,setBusy]=useState(false);
   const resources=(pi?.resource??[]).filter(r=>!r.controller?.length||r.controller.includes('petit_windows'));
   const resource=resources.find(r=>r.name===selected)??resources[0];
   useEffect(()=>{const unsubscribe=remoteController.subscribe(setRemote);return()=>{unsubscribe();};},[]);
-  useEffect(()=>{
-    let cancelled=false;void readSavedConnection().then(saved=>{if(!cancelled){setDeviceId(saved.deviceId);setPassword(saved.password);setRemember(saved.remember);}}).catch(()=>{});
-    return()=>{cancelled=true;};
-  },[]);
+  useEffect(() => { void loadCrossDeskForm(); }, []);
   useEffect(()=>{
     if(!activeId)return;
     setBrowserConnection(activeId);
@@ -54,14 +124,6 @@ export function CrossDeskConnectionPanel({portalTarget, headless=false, forceExp
   },[activeId,pi,active?.controllerName,resource,selected,setController,setResource]);
   if(!activeId||!pi||(headless&&!portalTarget))return null;
   const isExpanded=forceExpanded||expanded;
-  async function submit(){
-    setError('');setBusy(true);
-    try{
-      await remoteController.connect({deviceId:deviceId.trim(),password});
-      if(!remoteController.getState().connected)throw new Error('远程桌面尚未完成连接');
-      await saveConnection(deviceId.trim(),password,remember);
-    }catch(e){setError(e instanceof Error?e.message:String(e));}finally{setBusy(false);}
-  }
   const form=(
   <div id={panelId??undefined} className={clsx('bg-bg-elevated rounded-lg overflow-hidden',!forceExpanded&&'ring-1 ring-inset ring-border')}>
     {!forceExpanded&&<button type="button" onClick={()=>setExpanded(!expanded)} className={clsx('w-full flex items-center justify-between px-3 py-2 hover:bg-bg-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent/50 outline-none',isExpanded?'rounded-t-lg':'rounded-lg')}>
@@ -84,14 +146,14 @@ export function CrossDeskConnectionPanel({portalTarget, headless=false, forceExp
               <li>在此输入那台电脑显示的设备 ID 和连接密码，点击「连接」。如有控制请求，请在游戏电脑上允许。</li>
               <li>看到画面尺寸后，将游戏置于前台并保持画面无遮挡，再启动任务。</li>
             </ol>
-            <form className="space-y-2" onSubmit={e=>{e.preventDefault();void submit();}}>
-              <label className="block text-sm">设备 ID<input required name="username" autoComplete="username" value={deviceId} disabled={busy||remote.connected} onChange={e=>setDeviceId(e.target.value)} className="w-full px-2.5 py-1.5 rounded-lg border border-border bg-bg-tertiary"/></label>
-              <label className="block text-sm">连接密码<input required name="password" type="password" autoComplete="current-password" value={password} disabled={busy||remote.connected} onChange={e=>setPassword(e.target.value)} className="w-full px-2.5 py-1.5 rounded-lg border border-border bg-bg-tertiary"/></label>
-              <label className="flex items-center gap-2 text-xs"><input type="checkbox" checked={remember} onChange={e=>{setRemember(e.target.checked);if(!e.target.checked)void forgetConnectionPassword();}}/>记住密码</label>
-              {remote.connected?<button type="button" className="w-full px-2.5 py-1.5 rounded-lg border border-border hover:bg-bg-hover" onClick={()=>void remoteController.disconnect()}>{t('controller.disconnect')}</button>:<button type="submit" className="w-full flex items-center justify-center gap-2 px-2.5 py-1.5 rounded-lg border border-border hover:bg-bg-hover disabled:opacity-50" disabled={busy||!deviceId.trim()||!password}>{busy&&<Loader2 className="w-4 h-4 animate-spin"/>}{busy?t('controller.connecting'):'连接'}</button>}
-            </form>
-            {remote.connected&&remote.frameReady&&<span className="text-xs text-success">{remote.width} × {remote.height}</span>}
-            {(error||remote.error)&&<div role="alert" className="flex items-center gap-2 px-2.5 py-1.5 rounded-lg bg-error/10 text-error text-xs"><AlertCircle className="w-3.5 h-3.5 shrink-0"/>{error||remote.error}</div>}
+            {remote.connected ? (
+              <div className="space-y-2">
+                {remote.frameReady && <span className="text-xs text-success">{remote.width} × {remote.height}</span>}
+                <button type="button" className="mp-btn w-full" onClick={() => remoteController.disconnect()}>
+                  {t('controller.disconnect')}
+                </button>
+              </div>
+            ) : <CrossDeskLogin />}
           </div>
           <div className="border-t border-border"/>
           <select aria-label={t('resource.selectResource')} className="w-full px-2.5 py-1.5 rounded-lg border border-border bg-bg-tertiary text-sm" value={resource?.name??''} disabled={!!active?.isRunning} onChange={e=>setResource(activeId,e.target.value)}>

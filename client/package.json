@@ -4,6 +4,7 @@
   "version": "2.7.1-maapetit.36",
   "type": "module",
   "scripts": {
+    "setup:browser": "bash ../port/install.sh && npm --prefix ../port run build",
     "dev": "vite --mode browser-local",
     "build": "tsc && python3 ../port/runtime/pack.py && node ../port/build-browser.mjs",
     "preview": "vite preview --mode browser-local",

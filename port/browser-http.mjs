@@ -1,4 +1,4 @@
-// Serve the browser runtime unchanged, including workers and WASM with isolation headers.
+/** 提供隔离的浏览器运行环境，直接返回 Worker、WASM 和项目资源。 */
 import { browserAssets } from "./browser-assets.mjs";
 import { handleApi } from "./routes.mjs";
 import { createReadStream } from "node:fs";
@@ -26,8 +26,29 @@ const types = {
   ".md": "text/plain; charset=utf-8",
 };
 
-/** In development only the listed assets bypass Vite. Preview serves the build directory. */
-export function browserHttp({ root, assets }) {
+/**
+ * 开发时仅接管白名单资源，预览时从构建目录读取。
+ * @param {object} options 服务配置。
+ * @param {string} [options.root] 静态产物根目录。
+ * @param {Map<string,string>} [options.assets] 开发资源清单。
+ * @param {string} [options.runtimeError] 开发环境中运行时未就绪的原因。
+ * @returns {Function} 本地 HTTP 请求处理器。
+ */
+export function browserHttp({ root, assets, runtimeError }) {
+  // 账号页也需要项目文件列表，预览时可直接从源码白名单生成。
+  const previewManifest = runtimeError && JSON.stringify({
+    files: [...assets.keys()]
+      .filter((url) => /^\/maapetit-project\/(interface\.json$|(?:resource|tasks|options)\/)/.test(url))
+      .map((url) => url.slice("/maapetit-project/".length)),
+    runtimeError,
+  });
+  /**
+   * 按请求路径分发本地 API、静态资源和 Vite 请求。
+   * @param {import("node:http").IncomingMessage} req 请求。
+   * @param {import("node:http").ServerResponse} res 响应。
+   * @param {Function} [next] 后续 Vite 中间件。
+   * @returns {Promise<void>} 请求处理完成。
+   */
   return async (req, res, next) => {
     res.setHeader("Cross-Origin-Opener-Policy", "same-origin");
     res.setHeader("Cross-Origin-Embedder-Policy", "require-corp");
@@ -60,6 +81,10 @@ export function browserHttp({ root, assets }) {
 
     let filename;
     if (assets) {
+      if (previewManifest && pathname === "/runtime-assets/manifest.json") {
+        res.writeHead(200, { "Content-Type": "application/json" }).end(previewManifest);
+        return;
+      }
       if (
         !/^\/(runtime-assets|maapetit-project|crossdesk-client)\//.test(
           pathname,
@@ -99,9 +124,26 @@ export function browserHttp({ root, assets }) {
 
 export const browserPlugin = {
   name: "maapetit-browser-local",
+  /**
+   * 挂载源码预览服务，并在任务引擎缺失时提示恢复命令。
+   * @param {import("vite").ViteDevServer} server 开发服务器。
+   * @returns {Promise<void>} 中间件已注册。
+   */
   async configureServer(server) {
-    server.middlewares.use(browserHttp({ assets: await browserAssets() }));
+    let runtimeError;
+    const assets = await browserAssets({
+      onMissingRuntime(message) {
+        runtimeError = message;
+        server.config.logger.warn("仅预览网页，无法执行自动化任务。" + message);
+      },
+    });
+    server.middlewares.use(browserHttp({ assets, runtimeError }));
   },
+  /**
+   * 使用与独立启动器相同的静态资源服务。
+   * @param {import("vite").PreviewServer} server 预览服务器。
+   * @returns {void}
+   */
   configurePreviewServer(server) {
     server.middlewares.use(browserHttp({ root: server.config.build.outDir }));
   },

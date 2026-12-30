@@ -1,3 +1,6 @@
+import { isBrowserHost } from '@/browser-host/mode';
+import { CrossDeskConnectionDialog } from '@/browser-host/CrossDeskConnectionPanel';
+import { CrossDeskPreview } from '@/browser-host/CrossDeskPreview';
 import { IntegrityBanner } from '@/components/shell/IntegrityNotice';
 import { lazy, Suspense } from 'react';
 import { ShellProvider } from '@/components/shell/ShellContext';
@@ -246,6 +249,12 @@ function App() {
       showAddTaskPanel={showAddTaskPanel}
       setShowAddTaskPanel={setShowAddTaskPanel}
     >
+      {isBrowserHost() && (
+        <>
+          <CrossDeskConnectionDialog />
+          <CrossDeskPreview />
+        </>
+      )}
       <DesktopAppShell
         backgroundImageDataUrl={backgroundImageDataUrl}
         onBackgroundError={onBackgroundError}

@@ -1,4 +1,5 @@
 import { isBrowserHost } from '@/browser-host/mode';
+import { ensureCrossDeskConnection } from '@/browser-host/crossDeskConnection';
 import { remoteController } from '../../../web-adapters/remote-io';
 import type { ControllerItem, ControllerType, SavedDeviceInfo } from '@/types/interface';
 import type { AdbDevice, ControllerConfig, GamescopeInstance } from '@/types/maa';
@@ -327,7 +328,10 @@ export async function connectPreferredController(
   options?: { quiet?: boolean },
 ): Promise<PreferredControllerConnection | null> {
   if (isBrowserHost()) {
-    return remoteController.getState().connected
+    // 常驻辅助的静默轮询只观察连接，避免反复唤起登录弹窗。
+    const connected = options?.quiet ? remoteController.getState().connected : await ensureCrossDeskConnection();
+    if (!connected && !options?.quiet) throw new DOMException('已取消连接远程桌面', 'AbortError');
+    return connected
       ? { config: { type: 'CrossDeskBrowser', display_short_side: controller.display_short_side }, deviceName: 'CrossDesk', targetType: 'device' }
       : null;
   }

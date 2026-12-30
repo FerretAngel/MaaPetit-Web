@@ -2,7 +2,7 @@
 # Run the offline adapters against project assets without connecting a device.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-node --test port/qq.test.mjs web-adapters/remote-io/vendor/crossdesk/tests/*.js
+node --test port/browser-assets.test.mjs port/qq.test.mjs web-adapters/remote-io/vendor/crossdesk/tests/*.js
 bash web-adapters/remote-io/tests/run.sh
 node port/audio/tests/original-monitor.cjs
 node port/engine/tests/worker-lifetime.cjs
