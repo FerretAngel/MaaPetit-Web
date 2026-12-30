@@ -4,6 +4,7 @@
 import {createEngine} from '../engine/src/index.mjs';
 import {createModelHost} from '../engine/src/model-host.mjs';
 import {createPythonRuntime} from './python.mjs';
+import {assetError, fetchAsset, stageResources} from './assets.mjs';
 import {createAudioHost} from '../audio/audio-host.mjs';
 
 const rootURL=path=>new URL(path,globalThis.location?.href??'http://localhost/').href;
@@ -18,12 +19,31 @@ function fromBase64(value){
  for(let i=0;i<text.length;i++)bytes[i]=text.charCodeAt(i);
  return bytes;
 }
-async function fetchBytes(url){const r=await fetch(url);if(!r.ok||r.headers.get('content-type')?.includes('text/html'))throw Error('Resource unavailable '+url+' '+r.status);return new Uint8Array(await r.arrayBuffer());}
 const equal=(a,b)=>a?.length===b.length&&a.every((v,i)=>v===b[i]);
 let modulePromise;
-async function browserModule(url){
- if(!modulePromise)modulePromise=new Promise((resolve,reject)=>{
-  const script=document.createElement('script');script.src=url;script.onload=()=>typeof globalThis.createMaaEngine==='function'?resolve(globalThis.createMaaEngine):reject(Error('Maa engine factory unavailable'));script.onerror=()=>reject(Error('Maa engine script unavailable'));document.head.append(script);
+
+/**
+ * 加载一次引擎脚本。网络中断时移除失败的元素，不保留失败的 Promise。
+ * @param {string} url 当前发布的 engine.js 地址。
+ * @returns {Promise<Function>} Emscripten 工厂。
+ */
+export async function browserModule(url) {
+ if (modulePromise) return modulePromise;
+ modulePromise = new Promise((resolve, reject) => {
+  const script = document.createElement('script');
+  script.src = url;
+  script.onload = () => {
+   if (typeof globalThis.createMaaEngine === 'function') resolve(globalThis.createMaaEngine);
+   else reject(assetError(url, '任务引擎脚本', '缺少引擎入口'));
+  };
+  script.onerror = () => {
+   script.remove();
+   reject(assetError(url, '任务引擎脚本', '网络请求失败'));
+  };
+  document.head.append(script);
+ }).catch(error => {
+  modulePromise = undefined;
+  throw error;
  });
  return modulePromise;
 }
@@ -74,19 +94,31 @@ export async function createBrowserRuntimeHost({remote,storage,assets={},inferen
  if(!remote||!storage)throw TypeError('Original remote and workspace required');
  const assetRoot=assets.runtimeRoot??'./runtime-assets';
  const projectRoot=assets.projectRoot??'./maapetit-project';
- const mResponse=await fetch(rootURL(assetRoot+'/manifest.json'));
- if(!mResponse.ok)throw Error('Original asset manifest unavailable');
- const manifest=await mResponse.json();
- if(manifest.runtimeError)throw Error(manifest.runtimeError);
- const getFile=path=>fetchBytes(rootURL(projectRoot+'/'+path));
+ const manifestURL=rootURL(assetRoot+'/manifest.json');
+ const data=await fetchAsset(manifestURL,'资源清单');
+ let manifest;
+ try{manifest=JSON.parse(new TextDecoder().decode(data));}
+ catch{throw assetError(manifestURL,'资源清单','无效的 JSON');}
+ if(manifest?.runtimeError)throw Error(manifest.runtimeError);
+ if(!Array.isArray(manifest?.files)||!manifest.models)throw assetError(manifestURL,'资源清单','缺少文件列表或模型索引');
+ const getFile=(path,signal)=>fetchAsset(rootURL(projectRoot+'/'+path),'任务资源',{signal});
  const createModule=assets.createModule??await browserModule(rootURL(assetRoot+'/engine/engine.js'));
  const audioHost=createAudioHost({remote,onEvent});
- const modelHost=createModelHost({loadModel:getFile,models:manifest.models,workerFactory:assets.modelWorkerFactory,inference,onEvent});
- const modelRpc=p=>rawModelRpc(modelHost,manifest.models,p);
  let wasmModulePromise,resourcesStaged=false;
- const sharedModule=options=>wasmModulePromise??=(Promise.resolve(createModule(options)).catch(error=>{wasmModulePromise=undefined;throw error;}));
+ // Emscripten 自带流式编译和二次下载，保留原有回退，避免叠加网络请求。
+ const sharedModule=options=>wasmModulePromise??=Promise.resolve().then(()=>createModule(options)).catch(error=>{
+  wasmModulePromise=undefined;
+  if(/fetch|network|wasm.*load/i.test(String(error)))throw assetError(options.locateFile('engine.wasm'),'任务引擎 WASM','网络请求失败');
+  throw error;
+ });
  const callbacks=new Map();
  let engine, python, computePython, current, disposed=false,engineDirty=false,nativeRegistered=false;
+ // 模型首次上传直接读取已装载的原始字节，避免 Worker 再次请求同一文件。
+ const loadModel=path=>resourcesStaged&&engine&&path.startsWith('resource/')
+  ? engine.module.FS.readFile('/resources/project/'+path.slice('resource/'.length))
+  : getFile(path);
+ const modelHost=createModelHost({loadModel,models:manifest.models,workerFactory:assets.modelWorkerFactory,inference,onEvent});
+ const modelRpc=p=>rawModelRpc(modelHost,manifest.models,p);
  const jobs=new Map();let jobSerial=0;
  const connection=()=>remote.getState().connected;
  let lastRemote=remote.getState();
@@ -99,9 +131,6 @@ export async function createBrowserRuntimeHost({remote,storage,assets={},inferen
    if(engineDirty&&engine){await engine.dispose();engine=undefined;nativeRegistered=false;}
    engineDirty=false;
    if(!engine)engine=await createEngine({createModule:sharedModule,binaryFrames:true,inference,models:manifest.models,ownsModule:false,locateFile:filename=>rootURL(assetRoot+'/engine/'+filename),workerFactory:assets.engineWorkerFactory,connected:connection,connectionId:String(remote.getState().displayId??'remote'),onEvent,actionBroker:(e,{signal})=>perform(remote,e,signal),captureBroker:capture});
-   // The engine reads original resource layout from its own real FS, not a
-   // copy of the Python business registry or a per-task packaging allowlist.
-   if(!resourcesStaged){await Promise.all(manifest.files.filter(path=>path.startsWith('resource/')).map(async path=>engine.putFile('/resources/project/'+path.slice('resource/'.length),await getFile(path))));resourcesStaged=true;}
    const runtimeOptions={workerFactory:assets.pythonWorkerFactory,pyodideBase:rootURL(assetRoot+'/pyodide/'),packageUrl:rootURL(assetRoot+'/python.zip'),onEvent};
    python=await createPythonRuntime({...runtimeOptions,files:workspace.files,rpc:async p=>{
     if(p.op==='modelDescribe'||p.op==='modelInfer')return modelRpc(p);
@@ -170,6 +199,10 @@ export async function createBrowserRuntimeHost({remote,storage,assets={},inferen
      try{const {context,...payload}=e;return await python.invoke(payload);}
      finally{callbacks.delete(e.id);}
     })();
+   }
+   if(!resourcesStaged){
+    await stageResources(manifest.files,python,engine,getFile);
+    resourcesStaged=true;
    }
    if(!nativeRegistered){
     for(const name of python.registry.actions)engine.registerCustomAction(name,invoke);

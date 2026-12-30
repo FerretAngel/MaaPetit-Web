@@ -91,7 +91,7 @@ export async function browserAssets({ onMissingRuntime } = {}) {
   }
   for (const name of ["index.mjs", "model-host.mjs", "ort-bridge"])
     await add("port/engine/src/" + name, "runtime-assets/engine/src/" + name);
-  for (const name of ["index.mjs", "python.mjs", "worker.js"])
+  for (const name of ["index.mjs", "assets.mjs", "python.mjs", "worker.js"])
     await add("port/runtime/" + name, "runtime-assets/runtime/" + name);
   for (const name of ["audio-host.mjs", "pcm-worklet.js"])
     await add("port/audio/" + name, "runtime-assets/audio/" + name);

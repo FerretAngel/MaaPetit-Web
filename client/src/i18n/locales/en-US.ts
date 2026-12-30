@@ -3,6 +3,7 @@ import chromeBundle from './chrome/en-US';
 
 export default {
   pages: {
+    runtimeImportFailed: 'Could not load the task module {{path}}. Check your network and browser blocking settings, then retry. Reload the page if the issue persists.',
     gpu: 'GPU inference acceleration (WebGPU)',
     gpuHint: 'Applies on the next task start. When off or unavailable, inference runs on the CPU with automatic thread selection.',
     cpu: 'CPU (WASM, {{threads}} threads)',

@@ -3,6 +3,7 @@ import chromeBundle from './chrome/ja-JP';
 
 export default {
   pages: {
+    runtimeImportFailed: 'タスク実行モジュール {{path}} を読み込めません。ネットワークとブラウザーのブロック設定を確認し、再試行してください。解消しない場合はページを再読み込みしてください。',
     gpu: 'GPU 推論アクセラレーション（WebGPU）',
     gpuHint: '次回のタスク開始時に適用します。オフまたは WebGPU が利用できない場合は、CPU で推論しスレッド数を自動選択します。',
     cpu: 'CPU（WASM、{{threads}} スレッド）',

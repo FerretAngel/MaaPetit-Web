@@ -2,6 +2,7 @@
  * Task entries and pipeline overrides are supplied by the original UI compiler.
  * No task-name tables, synthetic recognition, or additional business decisions.
  */
+import i18n from '@/i18n';
 import { browserInference, updateInferenceBackend } from './inference';
 import { transformQQ } from './connectionCredentials';
 import { notifyRun } from './qqNotification';
@@ -58,6 +59,7 @@ interface RuntimeHost {
   dispose(): Promise<unknown>|unknown;
 }
 let runtime:Promise<RuntimeHost>|undefined;
+let failedImports = 0;
 let owner:string|undefined;
 let currentId:number|undefined;
 let currentEntry:string|undefined;
@@ -102,8 +104,18 @@ async function getRuntime(configure = false){
   const inference = browserInference(useAppStore.getState().globalOptionValues.DirectMLAcceleration);
   if(!runtime){
     // Single shared worker/engine; connection and data adapters are not duplicated.
-    const moduleUrl=runtimeRoot+'/runtime/index.mjs';
-    runtime=import(/* @vite-ignore */ moduleUrl).then(m=>m.createBrowserRuntimeHost({remote:remoteController,storage:workspace(),assets:{projectRoot,runtimeRoot},onEvent:runtimeEvent,inference}) as Promise<RuntimeHost>);
+    const moduleUrl = runtimeRoot + '/runtime/index.mjs';
+    // 浏览器会记住失败的动态导入。仅失败后换模块标识，片段不会改变网络路径。
+    const specifier = failedImports ? moduleUrl + '#retry-' + failedImports : moduleUrl;
+    runtime = import(/* @vite-ignore */ specifier)
+      .catch(() => {
+        failedImports++;
+        throw new Error(i18n.t('pages.runtimeImportFailed', { path: moduleUrl }));
+      })
+      .then(m => m.createBrowserRuntimeHost({
+        remote: remoteController, storage: workspace(), assets: { projectRoot, runtimeRoot },
+        onEvent: runtimeEvent, inference,
+      }) as Promise<RuntimeHost>);
     runtime.catch(()=>{runtime=undefined;});
   }
   const engine = await runtime;

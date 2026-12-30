@@ -69,4 +69,13 @@ project resources, produces an exact model hash manifest. Browser-served
 artifacts are /runtime-assets/python.zip, /runtime-assets/manifest.json,
 pinned Pyodide package dir /runtime-assets/pyodide/, actual WASM engine
 /runtime-assets/engine/{engine.js,engine.wasm}; original project resources
-are also served at /maapetit-project/ for Maa native filesystem.
+are also served at /maapetit-project/ for standalone access and older workers.
+
+On first initialization the host transfers original resource bytes directly from
+the unpacked Python filesystem to the engine. Up to four files are in flight.
+Workers without this capability, and individual files missing from the archive,
+fall back to static GET requests. Network failures and interrupted response
+bodies have a three-attempt limit. Permanent HTTP errors identify the failing
+path without including query strings. `smoke-assets.mjs` tests retries, failure
+cleanup and the legacy fallback. `smoke-model-worker.mjs` compares each
+transferred file with its original before testing the model.

@@ -3,6 +3,7 @@ import chromeBundle from './chrome/zh-TW';
 
 export default {
   pages: {
+    runtimeImportFailed: '無法載入任務執行模組 {{path}}。請檢查網路與瀏覽器攔截設定後重試，若仍失敗請重新整理頁面。',
     gpu: 'GPU 推論加速（WebGPU）',
     gpuHint: '下次啟動任務時生效。關閉或 WebGPU 無法使用時，改用 CPU 推論並自動選擇執行緒數。',
     cpu: 'CPU（WASM，{{threads}} 個執行緒）',

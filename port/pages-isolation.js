@@ -56,36 +56,45 @@ function transact(db, mode, operation) {
  * 发布时和命中时均按构建摘要校验，避免同源其他应用改写缓存后执行错误代码。
  * @param {Blob} blob 资源内容。
  * @param {string} digest 期望摘要。
- * @returns {Promise<boolean>} 内容是否与本版本一致。
+ * @returns {Promise<ArrayBuffer|null>} 校验通过的字节，避免响应阶段再次读取磁盘上的 Blob。
  */
-async function verified(blob, digest) {
-  if (!(blob instanceof Blob)) return false;
-  const sha = await crypto.subtle.digest('SHA-256', await blob.arrayBuffer());
-  return Array.from(new Uint8Array(sha), b => b.toString(16).padStart(2, '0')).join('') === digest;
+async function verifiedBytes(blob, digest) {
+  if (!(blob instanceof Blob)) return null;
+  const bytes = await blob.arrayBuffer();
+  const sha = await crypto.subtle.digest('SHA-256', bytes);
+  const actual = Array.from(new Uint8Array(sha), b => b.toString(16).padStart(2, '0')).join('');
+  return actual === digest ? bytes : null;
 }
 
 /**
  * 预取与真实任务按摘要合并。只缓存无凭据的静态 GET 内容，不持久化响应头。
  * @param {string} name 公开文件相对路径。
  * @param {string} digest 当前版本内容摘要。
- * @returns {Promise<Blob|null>} 已校验的内容，不可用时由原请求自行联网。
+ * @returns {Promise<object|null>} 可复用的字节及来源，或原始请求的失败状态。
  */
 function loadAsset(name, digest) {
   if (inFlight.has(digest)) return inFlight.get(digest);
   const loading = (async () => {
     const db = await (database ??= openCache());
     if (!db) return null;
-    const cached = await transact(db, 'readonly', store => store.get(digest));
-    if (await verified(cached, digest)) return cached;
+    // IDB 可返回已被系统回收的文件引用，读取失败时仍可重新下载并覆盖。
+    const cached = await transact(db, 'readonly', store => store.get(digest)).catch(() => null);
+    const hit = await verifiedBytes(cached, digest).catch(() => null);
+    if (hit) return { bytes: hit, type: cached.type, source: 'cache' };
 
     if (writeBlocked) return null;
     const response = await fetch(new URL(name, scope), {
       credentials: 'omit', cache: 'no-cache', redirect: 'error',
       signal: AbortSignal.timeout(90000),
     });
-    if (response.status !== 200) return null;
+    // 由任务统一决定哪些错误可以重试，保留原始的 HTTP 状态。
+    if (response.status !== 200) return { status: response.status, statusText: response.statusText };
     const blob = await response.blob();
-    if (!await verified(blob, digest)) return null;
+    const bytes = await verifiedBytes(blob, digest);
+    if (!bytes) return {
+      status: 502, statusText: 'Published asset digest mismatch',
+      headers: { 'X-MaaPetit-Source': 'integrity-error' },
+    };
 
     // 写入失败仍将刚下载的有效内容交给等待中的任务，暂停本轮后台下载。
     try {
@@ -93,8 +102,8 @@ function loadAsset(name, digest) {
     } catch {
       writeBlocked = true;
     }
-    return blob;
-  })().catch(() => null).finally(() => inFlight.delete(digest));
+    return { bytes, type: blob.type, source: 'verified' };
+  })().finally(() => inFlight.delete(digest));
   inFlight.set(digest, loading);
   return loading;
 }
@@ -114,7 +123,8 @@ async function preload() {
   await Promise.all(Array.from({ length: 3 }, async () => {
     for (const [digest, name] of queue) {
       if (development || writeBlocked) return;
-      await loadAsset(name, digest);
+      // 单个资源的网络错误不取消后续预取，任务仍可按需请求。
+      await loadAsset(name, digest).catch(() => {});
     }
   }));
 }
@@ -136,8 +146,18 @@ async function isolatedResponse(request) {
   let response;
   // 仅匹配完整发布路径，带查询、认证或分段请求的内容始终走网络。
   if (Object.hasOwn(runtimeDigests, name) && !request.headers.has('Range') && !request.headers.has('Authorization')) {
-    const data = await loadAsset(name, runtimeDigests[name]);
-    if (data) response = new Response(data);
+    const data = await loadAsset(name, runtimeDigests[name]).catch(error => {
+      // 动态脚本不经过任务下载器，模块加载失败还会被浏览器记住。
+      if (/\.m?js$/.test(name)) return loadAsset(name, runtimeDigests[name]);
+      throw error;
+    });
+    if (data?.status) return new Response(null, data);
+    if (data) {
+      response = new Response(data.bytes, { headers: {
+        'Content-Type': data.type || 'application/octet-stream',
+        'X-MaaPetit-Source': data.source,
+      } });
+    }
   }
   response ??= await fetch(request, { cache: 'no-cache' });
   if (!response.ok || response.redirected) return response;

@@ -83,15 +83,40 @@ function rpc(json,binary){
   }
  }finally{rpcDepth--;}
 }
+/**
+ * Pyodide 会自行获取 WASM、标准库与依赖包。仅在当前专用线程启动时
+ * 为本地依赖增加网络错误定位，保留包管理器的完整性参数和流式编译。
+ * @param {object} data 当前发布的运行时和 Python 包地址。
+ * @returns {Promise<void>} 依赖和任务代码就绪。
+ */
+async function loadPython(data) {
+ const {assetError,fetchAsset}=await import('./assets.mjs');
+ const script=new URL('pyodide.js',data.pyodideBase);
+ try{importScripts(script.href);}
+ catch{throw assetError(script,'Python 引擎脚本','请求或执行失败');}
+ const fetcher=globalThis.fetch;
+ let failed;
+ try{
+  globalThis.fetch=async (url,init)=>{
+   if(!String(url).startsWith(data.pyodideBase))return fetcher.call(globalThis,url,init);
+   try{return await fetchAsset(url,'Python 依赖',{fetcher,init,stream:true});}
+   catch(error){failed??=error;throw error;}
+  };
+  py=await loadPyodide({indexURL:data.pyodideBase,stdout:text=>postMessage({type:'log',text}),stderr:text=>postMessage({type:'log',text})});
+  await py.loadPackage(['numpy','opencv-python']);
+  if(failed)throw failed;
+ }catch(error){
+  throw failed??error;
+ }finally{globalThis.fetch=fetcher;}
+ const archive=await fetchAsset(data.packageUrl,'Python 任务包');
+ try{py.unpackArchive(archive.buffer,'zip',{extractDir:'/app'});}
+ catch{throw assetError(data.packageUrl,'Python 任务包','无法解压');}
+}
+
 globalThis.onmessage=async({data})=>{
  try{
   if(data.type==='init'){
-   importScripts(new URL('pyodide.js',data.pyodideBase).href);
-   py=await loadPyodide({indexURL:data.pyodideBase,stdout:text=>postMessage({type:'log',text}),stderr:text=>postMessage({type:'log',text})});
-   await py.loadPackage(['numpy','opencv-python']);
-   const response=await fetch(data.packageUrl);
-   if(!response.ok)throw Error('Original Python package fetch failed '+response.status);
-   py.unpackArchive(await response.arrayBuffer(),'zip',{extractDir:'/app'});
+   await loadPython(data);
    py.FS.mkdirTree('/workspace');
    for(const [path,body]of Object.entries(data.files??{})){
     if(!path||path.startsWith('/')||path.split('/').some(x=>!x||x==='.'||x==='..'))throw Error('Invalid workspace path');
@@ -102,7 +127,19 @@ globalThis.onmessage=async({data})=>{
    py.globals.set('host_copy',copyBinary);
    const registry=JSON.parse(py.runPython('runtime_adapter.install(host_rpc,host_copy)'));
    dispatch=py.runPython('runtime_adapter.dispatch');
-   postMessage({type:'ready',registry});
+   postMessage({type:'ready',registry,resourceReads:true});
+  }else if(data.type==='resource'){
+   const path=data.payload;
+   if(typeof path!=='string'||!path.startsWith('resource/')||path.includes('\\')||
+      path.split('/').some(part=>!part||part==='.'||part==='..'))throw Error('Invalid packaged resource path');
+   const file='/app/'+path;
+   if(!py.FS.analyzePath(file).exists){
+    postMessage({type:'result',id:data.id,result:null});
+    return;
+   }
+   // readFile 返回独立副本，直接转让给宿主，不转让 Pyodide 的 WASM 内存。
+   const result=py.FS.readFile(file);
+   postMessage({type:'result',id:data.id,result},[result.buffer]);
   }else if(data.type==='dispatch'){
    const {image,...payload}=data.payload;
    invoke(data.id,image?{...payload,width:image.width,height:image.height}:payload,image?.data);

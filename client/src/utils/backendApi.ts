@@ -1,3 +1,4 @@
+/** 为原生服务和浏览器内宿主提供相同的 API 调用入口。 */
 import { hostFetch } from '@/browser-host/hostFetch';
 import { isBrowserHost } from '@/browser-host/mode';
 import { checkTransport } from './credentialTransport';
@@ -117,9 +118,17 @@ export async function apiPost<T>(path: string, body?: unknown): Promise<T> {
   });
   if (!resp.ok) {
     const text = await resp.text().catch(() => resp.statusText);
-    throw Object.assign(new Error(`API POST ${path} failed (${resp.status}): ${text}`), {
-      status: resp.status,
-    });
+    let message = `API POST ${path} failed (${resp.status}): ${text}`;
+    // 网页版在进程内模拟资源加载接口。直接显示资源的真实路径与失败原因。
+    if (isBrowserHost() && /^\/maa\/instances\/[^/]+\/resource\/load$/.test(path)) {
+      try {
+        const detail = JSON.parse(text)?.error;
+        if (typeof detail === 'string' && detail) message = detail;
+      } catch {
+        // 非预期格式沿用原有 API 错误，保留排查线索。
+      }
+    }
+    throw Object.assign(new Error(message), { status: resp.status });
   }
   return parseJsonSafe<T>(resp);
 }

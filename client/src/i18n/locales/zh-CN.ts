@@ -3,6 +3,7 @@ import chromeBundle from './chrome/zh-CN';
 
 export default {
   pages: {
+    runtimeImportFailed: '无法加载任务运行模块 {{path}}。请检查网络与浏览器拦截设置后重试，若仍失败请刷新页面。',
     gpu: 'GPU 推理加速（WebGPU）',
     gpuHint: '下次启动任务时生效。关闭或 WebGPU 不可用时，使用 CPU 推理并自动选择线程数。',
     cpu: 'CPU（WASM，{{threads}} 线程）',

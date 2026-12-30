@@ -3,6 +3,7 @@ import chromeBundle from './chrome/ko-KR';
 
 export default {
   pages: {
+    runtimeImportFailed: '작업 모듈 {{path}}을(를) 불러오지 못했습니다. 네트워크 및 브라우저 차단 설정을 확인한 후 다시 시도하세요. 문제가 계속되면 페이지를 새로고침하세요.',
     gpu: 'GPU 추론 가속(WebGPU)',
     gpuHint: '다음 작업 시작 시 적용됩니다. 끄거나 WebGPU를 사용할 수 없으면 CPU에서 추론하고 스레드 수를 자동으로 선택합니다.',
     cpu: 'CPU(WASM, 스레드 {{threads}}개)',

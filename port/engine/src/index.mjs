@@ -6,7 +6,13 @@ export async function createEngine({createModule,locateFile,workerFactory,infere
  if(typeof connected!=='function'||typeof actionBroker!=='function'||typeof captureBroker!=='function')throw TypeError('Actual controller functions required');
  const module=await createModule({locateFile});
  const ort=createOrtBridge({module,inference,models,requestPtr:module._maa_browser_nn_mailbox,workerFactory,onEvent:e=>onEvent({kind:'inference',...e})});
- await ort.ready;
+ try{await ort.ready;}
+ catch{
+  // No engine handle exists yet, so the caller cannot dispose this polling bridge.
+  await ort.dispose();
+  if(ownsModule)module.PThread?.terminateAllThreads();
+  throw Error('推理线程加载失败 runtime-assets/engine/src/ort-bridge/ort-worker.mjs');
+ }
  let handle=module.ccall('web_engine_create','number',['number','string','number'],[+!!connected(),String(connectionId||''),+binaryFrames]);
  if(!handle){await ort.dispose();if(ownsModule)module.PThread?.terminateAllThreads();throw Error('Maa engine creation failed');}
  const call=(name,result,types=[],args=[])=>module.ccall('web_engine_'+name,result,['number',...types],[handle,...args]);

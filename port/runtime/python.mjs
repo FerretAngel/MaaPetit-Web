@@ -35,7 +35,7 @@ export function writeMailbox(shared,state,result){
 /** Create the isolated Pyodide endpoint and pair its synchronous calls with host promises. */
 export async function createPythonRuntime({workerFactory,pyodideBase,packageUrl,files={},onEvent=()=>{},rpc}){
  const worker=workerFactory?.()??new Worker(new URL('./worker.js',import.meta.url),{name:'MaaPython'});
- const pending=new Map(),mailboxes=[];let seq=0,disposed=false;
+ const pending=new Map(),mailboxes=[];let seq=0,disposed=false,resourceReads=false;
  let resolveReady,rejectReady;
  const ready=new Promise((resolve,reject)=>{resolveReady=resolve;rejectReady=reject;});
  function fail(error){rejectReady(error);for(const p of pending.values())p.reject(error);pending.clear();}
@@ -53,14 +53,14 @@ export async function createPythonRuntime({workerFactory,pyodideBase,packageUrl,
  }
  function receive(msg){
   if(disposed)return;
-  if(msg.type==='ready'){resolveReady(msg.registry);return;}
+  if(msg.type==='ready'){resourceReads=msg.resourceReads===true;resolveReady(msg.registry);return;}
   if(msg.type==='log'){onEvent({kind:'log',message:msg.text});return;}
   if(msg.type==='rpc'){void respond(msg);return;}
   if(msg.type==='error'&&msg.id===undefined){fail(Error(msg.error));return;}
   const p=pending.get(msg.id);if(!p)return;pending.delete(msg.id);
   if(msg.type==='error')p.reject(Error(msg.error));else p.resolve(msg.result);
  }
- if(worker.addEventListener){worker.addEventListener('message',e=>receive(e.data));worker.addEventListener('error',e=>fail(Error(e.message)));}
+ if(worker.addEventListener){worker.addEventListener('message',e=>receive(e.data));worker.addEventListener('error',e=>fail(Error(e.message || 'Python Worker 加载失败 runtime-assets/runtime/worker.js')));}
  else{worker.on('message',receive);worker.on('error',fail);}
  worker.postMessage({type:'init',pyodideBase,packageUrl,files});
  let registry;
@@ -82,5 +82,5 @@ export async function createPythonRuntime({workerFactory,pyodideBase,packageUrl,
    }catch(error){pending.delete(id);reject(error);}
   });
  }
- return {registry,invoke:payload=>request('dispatch',payload),snapshot:()=>request('snapshot'),compute:payload=>request('compute',payload),dispose(){disposed=true;fail(Error('Python runtime disposed'));worker.terminate();}};
+ return {registry,readResource:resourceReads?path=>request('resource',path):undefined,invoke:payload=>request('dispatch',payload),snapshot:()=>request('snapshot'),compute:payload=>request('compute',payload),dispose(){disposed=true;fail(Error('Python runtime disposed'));worker.terminate();}};
 }

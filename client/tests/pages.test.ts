@@ -3,6 +3,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { browserInference, updateInferenceBackend, useInferenceBackend } from '@/browser-host/inference';
 import { ensurePagesIsolation, preloadRuntimeAssets } from '@/browser-host/pagesIsolation';
 import { hostFetch } from '@/browser-host/hostFetch';
+import { apiPost } from '@/utils/backendApi';
 import { resolveAggregatorItemIcons } from '@/components/aggregator/aggregatorIcons';
 import { resolveHandbookIcon } from '@/utils/handbookIcons';
 
@@ -72,4 +73,25 @@ it('浏览器推理偏好复用开关，实际后端以 Worker 通知为准，�
   expect(useInferenceBackend.getState()).toMatchObject({ provider: 'webgpu', software: true, reason: undefined });
   unsubscribe();
   useInferenceBackend.setState(null, true);
+});
+
+
+it('站内资源加载失败直接显示静态文件路径，其他 API 保留状态码和响应', async () => {
+  const location = new URL('https://example.org/MaaPetit-Web/');
+  vi.stubGlobal('window', { location });
+  vi.stubGlobal('location', location);
+  const reason = '任务资源加载失败（HTTP 503） /MaaPetit-Web/runtime-assets/python.zip';
+  vi.doMock('@/browser-host/host', () => ({
+    browserHostFetch: () => Response.json({ error: reason }, { status: 400 }),
+  }));
+  try {
+    await expect(apiPost('/maa/instances/test/resource/load')).rejects.toMatchObject({
+      message: reason, status: 400,
+    });
+    await expect(apiPost('/maa/instances/test/connect')).rejects.toThrow(
+      'API POST /maa/instances/test/connect failed (400)',
+    );
+  } finally {
+    vi.doUnmock('@/browser-host/host');
+  }
 });

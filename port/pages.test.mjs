@@ -229,12 +229,37 @@ test(
         await Promise.all(Array.from({ length: 3 }, async () => {
           const model = await fetch('maapetit-project/resource/model/fish/fish_det.onnx');
           if (!model.ok) throw Error('缺少鱼影检测模型');
-          await model.arrayBuffer();
+          if (!['cache', 'verified'].includes(model.headers.get('X-MaaPetit-Source'))) {
+            throw Error('鱼影检测模型未通过缓存校验');
+          }
+          if (!(await model.arrayBuffer()).byteLength) throw Error('缺少模型响应体');
         }));
       });
       await waitForCache(page, expected);
       assert.deepEqual(downloads.map(name => digests.get(name)).sort(), expected);
       t.diagnostic('首次加载的独立资源数 ' + downloads.length);
+
+      // 模拟浏览器仍能找到摘要，但磁盘上的 Blob 已损坏。应只修复这一份文件。
+      downloads.length = 0;
+      const model = 'maapetit-project/resource/model/fish/fish_det.onnx';
+      const sources = await page.evaluate(async ({ model, digest }) => {
+        const request = indexedDB.open('MaaPetit-runtime:' + new URL('.', location.href));
+        await new Promise(resolve => { request.onsuccess = resolve; });
+        const db = request.result;
+        const tx = db.transaction('assets', 'readwrite');
+        tx.objectStore('assets').put(new Blob(['truncated']), digest);
+        await new Promise(resolve => { tx.oncomplete = resolve; });
+        db.close();
+        const results = [];
+        for (let i = 0; i < 2; i++) {
+          const response = await fetch(model);
+          if ((await response.arrayBuffer()).byteLength <= 9) throw Error('损坏内容仍在使用');
+          results.push(response.headers.get('X-MaaPetit-Source'));
+        }
+        return results;
+      }, { model, digest: digests.get(model) });
+      assert.deepEqual(sources, ['verified', 'cache']);
+      assert.deepEqual(downloads, [model]);
 
       const missing = 'runtime-assets/engine/engine.js';
       await page.evaluate(async digest => {
