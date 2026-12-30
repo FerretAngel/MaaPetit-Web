@@ -1,6 +1,7 @@
 /** 验证静态部署不会向缺失的本地接口发送通知或请求图标，并限制隔离重载次数。 */
 import { afterEach, expect, it, vi } from 'vitest';
-import { ensurePagesIsolation } from '@/browser-host/pagesIsolation';
+import { browserInference, updateInferenceBackend, useInferenceBackend } from '@/browser-host/inference';
+import { ensurePagesIsolation, preloadRuntimeAssets } from '@/browser-host/pagesIsolation';
 import { hostFetch } from '@/browser-host/hostFetch';
 import { resolveAggregatorItemIcons } from '@/components/aggregator/aggregatorIcons';
 import { resolveHandbookIcon } from '@/utils/handbookIcons';
@@ -39,4 +40,36 @@ it('静态托管下拦截通知接口，保留原有的无图标展示逻辑', a
   expect(request).not.toHaveBeenCalled();
   expect(resolveAggregatorItemIcons('shop', '草莓')).toEqual([]);
   expect(resolveHandbookIcon('草莓')).toBeNull();
+});
+
+
+it('服务器已提供隔离时仍可预取，优先通知正在安装的新版 Worker', async () => {
+  const postMessage = vi.fn();
+  const old = vi.fn();
+  const register = vi.fn().mockResolvedValue({ active: { postMessage: old }, installing: { postMessage } });
+  vi.stubGlobal('window', { isSecureContext: true, crossOriginIsolated: true });
+  vi.stubGlobal('document', { querySelector: () => ({ content: 'new-digest' }) });
+  vi.stubGlobal('navigator', { serviceWorker: { register } });
+  await preloadRuntimeAssets();
+  expect(register).toHaveBeenCalledWith('/pages-isolation.js?v=new-digest', { scope: '/', updateViaCache: 'none' });
+  expect(postMessage).toHaveBeenCalledWith('preload-runtime');
+  expect(old).not.toHaveBeenCalled();
+});
+
+it('浏览器推理偏好复用开关，实际后端以 Worker 通知为准，重复通知不触发重绘', () => {
+  expect(browserInference().provider).toBe('wasm');
+  expect(browserInference({ type: 'switch', value: false }).provider).toBe('wasm');
+  expect(browserInference({ type: 'switch', value: true }).provider).toBe('webgpu');
+  const backend = { type: 'backend', provider: 'wasm', threads: 3, reason: 'software-adapter' };
+  const changed = vi.fn();
+  const unsubscribe = useInferenceBackend.subscribe(changed);
+  updateInferenceBackend(backend);
+  updateInferenceBackend({ ...backend, model: 'other' });
+  updateInferenceBackend({ type: 'completed' });
+  expect(changed).toHaveBeenCalledOnce();
+  expect(useInferenceBackend.getState()).toMatchObject({ provider: 'wasm', threads: 3, reason: 'software-adapter' });
+  updateInferenceBackend({ type: 'backend', provider: 'webgpu', software: true });
+  expect(useInferenceBackend.getState()).toMatchObject({ provider: 'webgpu', software: true, reason: undefined });
+  unsubscribe();
+  useInferenceBackend.setState(null, true);
 });

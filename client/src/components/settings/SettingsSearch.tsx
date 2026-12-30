@@ -1,3 +1,5 @@
+/** 构建设置搜索索引和当前页面的命中高亮。 */
+import { isBrowserHost } from '@/browser-host/mode';
 import { availableChannels } from './notification/channelLabels';
 import { useWinterSnowSeason } from '@/utils/winterSnow';
 import { useEffect, useLayoutEffect, useMemo, useRef } from 'react';
@@ -151,6 +153,10 @@ function buildIndex(pages: TocItem[], t: (key: string) => string, inSeason: bool
         if (section === 'task-runtime' && group.name === 'game_keys' && key.startsWith('GameKey_')) continue;
         if (!windows && (key === 'TaskKeepAwake' || key === 'TaskUidMask')) continue;
         const def = projectInterface?.option?.[key];
+        if (isBrowserHost() && key === 'DirectMLAcceleration') {
+          add(t('pages.gpu'), key, 'WebGPU CPU WASM');
+          continue;
+        }
         if (def) add(stripInlineRichText(resolveI18nText(def.label, getInterfaceLangKey(language)) || key), key, key);
       }
     }

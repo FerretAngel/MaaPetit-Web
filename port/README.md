@@ -82,9 +82,16 @@ location ~ \.wasm$ {
 
 打开站点，在开发者工具中检查以下项目。
 
-- `crossOriginIsolated` 为 `true` 且 `typeof SharedArrayBuffer` 为 `"function"`。服务器已提供[跨源隔离响应头](https://developer.mozilla.org/en-US/docs/Web/API/Window/crossOriginIsolated)时，网页无需注册隔离用的 Service Worker。GitHub Pages 等无法配置响应头的站点由 `pages-isolation.js` 处理，首次访问会自动刷新一次。
+- `crossOriginIsolated` 为 `true` 且 `typeof SharedArrayBuffer` 为 `"function"`。服务器已提供[跨源隔离响应头](https://developer.mozilla.org/en-US/docs/Web/API/Window/crossOriginIsolated)时，网页仍会注册 Service Worker 来预取任务资源，无需为隔离刷新页面。GitHub Pages 等无法配置响应头的站点由 `pages-isolation.js` 处理，首次访问会自动刷新一次。
 - 站点路径下的 `runtime-assets/runtime/index.mjs` 应返回 JavaScript，`runtime-assets/engine/engine.wasm` 应返回 `application/wasm`。若返回 HTML，检查是否将缺失资源重写到首页。若返回 404，核对构建时的路径与实际挂载路径。
 - 在连接前检查网页来源。浏览器存储按源隔离，同一域名下的不同路径可能共享本地配置。请勿在不受信任的站点中输入设备密码。
+
+## 任务资源缓存与推理
+
+- 构建脚本根据 `browserAssets()` 的公开文件白名单将 `runtime-assets/` 和 `maapetit-project/resource/` 下的 SHA-256 写入 `pages-isolation.js`。请随每次发布更新该脚本，不要给它配置长期不可变缓存。Vite 开发模式不预取资源。
+- 浏览器在后台按作用域创建 `MaaPetit-runtime:<站点地址>` 数据库，以内容摘要存储去重的文件。开发者工具的 Application → IndexedDB → assets 可查看这些条目。主页面、Python 和推理 Worker 共用它们。回访会补齐缺失资源、删除失效摘要，命中时再校验内容。该资源库不存设备凭据、用户配置或 API 响应。它与工作区和连接记录分开，清除整个站点数据会同时删除用户记录。
+- 后台下载不阻塞界面。若 IndexedDB 不可用或写入配额不足，任务按需从网络加载。网站仍需要正常的网络连接。限制 Service Worker 的浏览器需由服务器直接提供隔离响应头。
+- 网页[加速开关](../docs/images/web-inference-dark.png)沿用配置项 `DirectMLAcceleration`，关闭时使用 WASM CPU，开启后尝试 WebGPU。默认线程数由可用 CPU 核心数和隔离状态决定。浏览器不读取桌面版的 DirectML 设备编号，运行中的任务不会因切换开关而中断。
 
 ## 本地检查
 

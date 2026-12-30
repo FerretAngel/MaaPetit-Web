@@ -1,6 +1,5 @@
 """Actual Maa SDK platform facade; no business task selection or test-value policy."""
 from __future__ import annotations
-import base64
 import json
 import os
 from pathlib import Path
@@ -11,18 +10,32 @@ import numpy as np
 from maa.define import RecognitionDetail, OCRResult, Rect
 
 _rpc = None
+_copy = None
 _callback = ContextVar('browser_maa_callback')
 _tasker = None
 
 
-def call(op, **args):
+def call(op, *, binary=None, **args):
     if _rpc is None:
         raise RuntimeError('Browser Maa host not installed')
     message = {'op': op, **args}
     token = _callback.get(None)
     if token is not None:
         message['callbackId'] = token
-    return json.loads(_rpc(json.dumps(message, ensure_ascii=False)))
+    metadata = json.dumps(message, ensure_ascii=False)
+    return json.loads(_rpc(metadata) if binary is None else _rpc(metadata, binary))
+
+
+def receive_array(shape, dtype):
+    """Copy exactly one binary result before its shared slot is reused."""
+    import math
+    if not shape or any(type(v) is not int or v <= 0 for v in shape):
+        raise ValueError('Invalid binary shape')
+    if math.prod(shape) * np.dtype(dtype).itemsize > 48 * 1024 * 1024:
+        raise ValueError('Binary result too large')
+    result = np.empty(shape, dtype=dtype)
+    _copy(result)
+    return result
 
 
 class Job:
@@ -63,10 +76,10 @@ class Controller:
     def release_all(self):
         return bool(call('releaseAll'))
     def post_screencap(self):
-        encoded = call('capture')
         self.cached_image = None
-        if encoded:
-            self.cached_image = cv2.imdecode(np.frombuffer(base64.b64decode(encoded),dtype=np.uint8),cv2.IMREAD_COLOR)
+        frame = call('capture')
+        if frame:
+            self.cached_image = receive_array((frame['height'], frame['width'], 3), np.uint8)
         return Job(self.cached_image is not None,self.cached_image)
     def _input(self, kind, **kwargs):
         return Job(call('input', kind=kind, args=kwargs))
@@ -107,13 +120,19 @@ class Tasker:
         return call('setLogDirectory',path=str(path))
 
 
-def _encoded(image):
+def _recognize(op, entry, image, override):
+    """Match the previous IMREAD_COLOR contract for grayscale and BGRA crops."""
+    args = dict(entry=entry, override=override or {})
     if image is None:
-        return None
-    ok, data = cv2.imencode('.png',image)
-    if not ok:
-        raise ValueError('Cannot encode recognition image')
-    return base64.b64encode(data.tobytes()).decode('ascii')
+        return recognition_detail(call(op, **args))
+    if image.ndim == 2 or image.shape[2] == 1:
+        image = cv2.cvtColor(image, cv2.COLOR_GRAY2BGR)
+    elif image.shape[2] == 4:
+        image = cv2.cvtColor(image, cv2.COLOR_BGRA2BGR)
+    if image.dtype != np.uint8 or image.shape[2] != 3:
+        raise ValueError('Recognition requires an 8-bit image')
+    height, width = image.shape[:2]
+    return recognition_detail(call(op, binary=np.ascontiguousarray(image), width=width, height=height, **args))
 
 
 def _rect(data):
@@ -154,9 +173,9 @@ class Context:
     def run_task(self,entry,pipeline_override=None):
         return call('runTask',entry=entry,override=pipeline_override or {})
     def run_recognition(self,entry,image,pipeline_override=None):
-        return recognition_detail(call('recognition',entry=entry,override=pipeline_override or {},image=_encoded(image)))
+        return _recognize('recognition', entry, image, pipeline_override)
     def run_recognition_direct(self,entry,image,pipeline_override=None):
-        return recognition_detail(call('recognitionDirect',entry=entry,override=pipeline_override or {},image=_encoded(image)))
+        return _recognize('recognitionDirect', entry, image, pipeline_override)
     def run_action(self,entry,box,pipeline_override=None):
         return call('runAction',entry=entry,override=pipeline_override or {},box=list(box))
     def run_action_direct(self,entry,box,pipeline_override=None):
@@ -165,9 +184,10 @@ class Context:
         return self.task_id
 
 
-def install(rpc):
-    global _rpc
+def install(rpc, copy_binary=None):
+    global _rpc, _copy
     _rpc = rpc
+    _copy = copy_binary
     os.environ['MAAPETIT_ROOT']='/app'
     os.environ['MAAPETIT_DATA_DIR']='/workspace'
     # Browser host owns task execution, not the native AgentServer socket or
@@ -191,7 +211,7 @@ def dispatch(payload_json):
     try:
         context = Context(p['taskId'])
         if 'customRecognitionName' in p:
-            image = cv2.imdecode(np.frombuffer(base64.b64decode(p['image']),np.uint8),cv2.IMREAD_COLOR)
+            image = receive_array((p['height'], p['width'], 3), np.uint8)
             arg = SimpleNamespace(node_name=p['nodeName'],custom_recognition_param=p['customRecognitionParam'],image=image,roi=p.get('roi'),task_detail=SimpleNamespace(task_id=int(p['taskId'])))
             value = AgentServer.recognitions[p['customRecognitionName']]().analyze(context,arg)
             if value is None: return json.dumps({'box':None,'detail':{}})

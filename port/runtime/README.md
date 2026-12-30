@@ -7,8 +7,10 @@ It does not replace task manifests, custom parameters or agent decisions.
 
 ## Runtime contracts
 
-- `createBrowserRuntimeHost({remote,storage,assets,onEvent})` is the product
-  entry. `prepareResources()` performs actual native resource loading.
+- `createBrowserRuntimeHost({remote,storage,assets,onEvent,inference})` is the product
+  entry. `inference.provider` accepts `wasm` or `webgpu`. The host reports the
+  selected backend for each model. Call `await host.setInference(options)` only
+  between tasks. `prepareResources()` performs actual native resource loading.
   `runTask(entry,overrides,{signal})` executes original Tasker; returns actual
   `{id,status,state}`. `stop`, `capture`, `getState`, and `dispose` are the
   host interface. `resourcesLoaded` indicates most recent successful resource
@@ -16,11 +18,14 @@ It does not replace task manifests, custom parameters or agent decisions.
 - The only remote transport supplies raw RGBA screenshots and ordinary
   keyboard/mouse operations. The native CustomController preserves actual
   original down/up features, including original ordinary click duration,
-  long press, hover and swipe. Encoding dimensions pass to the original
-  viewport; no separate task-specific frame policy.
+  long press, hover and swipe. A bounded upload buffer accepts up to 32 MiB
+  of RGBA pixels. OpenCV converts them to BGR before the original controller
+  scales the image. Encoded images remain available to standalone engine users.
 - Original Python uses the standard Maa SDK facade in `python/maa`.
   Native synchronous Context calls bridge a dedicated Pyodide Worker through
-  mailbox RPC; nested original callbacks are reentrant, not bypassed.
+  a shared mailbox. Images and float tensors travel as typed views, with only
+  metadata encoded as JSON. Each reentrant callback has a separate slot.
+  NumPy owns received arrays, so earlier results survive buffer reuse.
 - Persistent original data paths are under /workspace. Caller supplies an
   exclusive workspace lease and atomic commit. Original file_io writes retain
   original content/atomic rename and checkpoint immediately; other files are

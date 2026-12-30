@@ -1,6 +1,6 @@
 /** 按运行平台选择应用入口，并在 Pages 加载工作区前等待跨源隔离。 */
 import { isBrowserHost, isPages } from './browser-host/mode';
-import { ensurePagesIsolation } from './browser-host/pagesIsolation';
+import { ensurePagesIsolation, preloadRuntimeAssets } from './browser-host/pagesIsolation';
 import React, { useEffect, useRef, useState } from 'react';
 import { ShieldCheck } from 'lucide-react';
 import { isTauri } from './utils/paths';
@@ -36,6 +36,7 @@ import './maapetit.css';
 // Keep its page modules and their data out of the overlay startup graph.
 const App = React.lazy(async () => {
   if (isPages) await ensurePagesIsolation();
+  if (isBrowserHost() && import.meta.env.PROD) void preloadRuntimeAssets().catch(() => {});
   return import('./App');
 });
 

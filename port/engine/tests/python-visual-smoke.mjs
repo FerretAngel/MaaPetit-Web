@@ -1,4 +1,6 @@
 import fs from 'node:fs';
+import {writeMailbox} from '../../runtime/python.mjs';
+import {rawModelRpc} from '../../runtime/index.mjs';
 import path from 'node:path';
 import {Worker} from 'node:worker_threads';
 import {createModelHost} from '../src/model-host.mjs';
@@ -7,7 +9,6 @@ const models=JSON.parse(fs.readFileSync(root+'/port/runtime/assets/manifest.json
 const ort=createModelHost({loadModel:p=>Uint8Array.from(fs.readFileSync(root+'/'+p)),workerFactory:()=>new Worker(new URL('../src/ort-bridge/ort-worker.mjs',import.meta.url),{type:'module'})});
 let raw=[],result=[],errors=[],geometry=[],geometryErrors=[];
 const worker=new Worker(new URL('./python-visual-worker.cjs',import.meta.url),{workerData:{pyodide,bundle:root+'/port/runtime/assets/python.zip',script:here+'/python-visual-smoke.py',fixture:root+'/tests/fixtures/glenn_sell/glenn_sell_1_blackband_3star.png'}});
-function respond(shared,status,value){const bytes=new TextEncoder().encode(status===1?JSON.stringify(value):String(value));const header=new Int32Array(shared,0,2);if(bytes.length>shared.byteLength-8)return respond(shared,2,'Response exceeds mailbox');new Uint8Array(shared,8,bytes.length).set(bytes);Atomics.store(header,1,bytes.length);Atomics.store(header,0,status);Atomics.notify(header,0);}
 try {
  await new Promise((resolve,reject)=>{
   worker.on('error',reject);worker.on('exit',code=>{if(code!==0)reject(Error('worker exit '+code));});
@@ -19,10 +20,13 @@ try {
     const p=message.payload;
     Promise.resolve().then(async()=>{
      const model=models[p.digest];if(!model)throw Error('Unmapped model digest '+p.digest);
-     if(p.op==='modelDescribe')return ort.describe(model);
-     if(p.op==='modelInfer'){const data=Uint8Array.from(Buffer.from(p.data,'base64'));const r=await ort.infer(model,p.shape,new Float32Array(data.buffer));raw.push(model);console.log('ACTUAL_INFER',model,p.shape,r.shape);return {shape:r.shape,data:Buffer.from(r.data.buffer,r.data.byteOffset,r.data.byteLength).toString('base64')};}
-     throw Error('Unexpected op '+p.op);
-    }).then(v=>respond(message.shared,1,v),e=>respond(message.shared,2,e));
+     const result=await rawModelRpc(ort,models,p);
+     if(p.op==='modelInfer'){
+      if(!(p.data instanceof Float32Array&&p.data.buffer instanceof SharedArrayBuffer))throw Error('Expected shared tensor');
+      raw.push(model);console.log('ACTUAL_INFER',model,p.shape,result.shape);
+     }
+     writeMailbox(message.shared,1,result);
+    }).catch(error=>writeMailbox(message.shared,2,error));
    }
   });
  });

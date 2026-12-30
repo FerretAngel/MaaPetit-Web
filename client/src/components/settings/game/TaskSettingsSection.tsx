@@ -1,3 +1,8 @@
+/** 在设置页呈现项目清单中的全局选项，按宿主选择可用的推理设备。 */
+import { useTranslation } from 'react-i18next';
+import { browserInference, useInferenceBackend } from '@/browser-host/inference';
+import { isBrowserHost } from '@/browser-host/mode';
+import { SwitchButton } from '@/components/FormControls';
 import { GameLanguageNotice } from '@/components/ui/GameLanguageNotice';
 import { useSettingMatch } from '@/components/settings/settingFilter';
 import { DisclosureSummary } from '@/components/ui/Disclosure';
@@ -22,10 +27,46 @@ const defaultPickupFilters = new Set([
   'AssistPickupAllowPick', 'AssistPickupAllowHarvest', 'AssistPickupAllowSnowball', 'AssistPickupAllowOpen',
 ]);
 
+/**
+ * 复用全局开关，网页中不显示 Windows 显卡选择器。
+ * @returns {JSX.Element} 下次启动的偏好与最近实际推理后端。
+ */
+function BrowserInferenceSetting() {
+  const { t } = useTranslation();
+  const option = useAppStore(state => state.globalOptionValues.DirectMLAcceleration);
+  const setOption = useAppStore(state => state.setGlobalOptionValue);
+  const backend = useInferenceBackend();
+  const enabled = browserInference(option).provider === 'webgpu';
+  const label = t('pages.gpu');
+  const device = backend?.provider === 'wasm'
+    ? t('pages.cpu', { threads: backend.threads })
+    : backend?.software ? t('pages.softwareGpu') : 'WebGPU';
+
+  return (
+    <div className="flex items-center justify-between gap-3">
+      <div className="min-w-0 space-y-1">
+        <div className="text-sm text-text-primary">{label}</div>
+        <p className="text-xs leading-5 text-text-secondary">{t('pages.gpuHint')}</p>
+        <p role="status" className="text-xs leading-5 text-text-secondary">
+          {backend ? t('pages.lastBackend', { device }) : t('pages.pendingBackend')}
+          {backend?.reason && ' · ' + t('pages.gpuReason.' + backend.reason)}
+        </p>
+      </div>
+      <SwitchButton
+        ariaLabel={label}
+        value={enabled}
+        onChange={value => setOption('DirectMLAcceleration', { type: 'switch', value })}
+      />
+    </div>
+  );
+}
+
 function TaskOptionCard({ optionKey, instanceId }: { optionKey: string; instanceId?: string }) {
   return (
     <div className="px-4 py-3 border-t border-border first:border-t-0">
-      <OptionEditor instanceId={instanceId} optionKey={optionKey} globalScope />
+      {isBrowserHost() && optionKey === 'DirectMLAcceleration'
+        ? <BrowserInferenceSetting />
+        : <OptionEditor instanceId={instanceId} optionKey={optionKey} globalScope />}
       {defaultPickupFilters.has(optionKey) && <GameLanguageNotice evidence="chinese-text" />}
     </div>
   );

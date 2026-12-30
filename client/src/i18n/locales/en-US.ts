@@ -3,6 +3,19 @@ import chromeBundle from './chrome/en-US';
 
 export default {
   pages: {
+    gpu: 'GPU inference acceleration (WebGPU)',
+    gpuHint: 'Applies on the next task start. When off or unavailable, inference runs on the CPU with automatic thread selection.',
+    cpu: 'CPU (WASM, {{threads}} threads)',
+    softwareGpu: 'WebGPU (software adapter)',
+    lastBackend: 'Last inference backend: {{device}}',
+    pendingBackend: 'The backend will appear after the first model runs.',
+    gpuReason: {
+      unavailable: 'WebGPU unavailable on this browser or device',
+      'software-adapter': 'Only a software adapter was found',
+      initialization: 'WebGPU initialization failed',
+      'unsupported-model': 'WebGPU unavailable for this model',
+      execution: 'WebGPU execution failed',
+    },
     isolationFailure: 'Tasks require cross-origin isolation. Open this site over HTTPS in a recent version of Chrome, allow site storage and service workers, then retry.',
     notificationsUnavailable: 'Static hosting does not support QQ pairing or push notifications. Start the local web server to enable them.',
     storageHint: 'Other projects on the same origin may access stored credentials. Avoid saving passwords on shared domains.',

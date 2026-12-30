@@ -18,7 +18,7 @@ function fixture(){
  const ctl=new RemoteController(()=>peer);
  const replace=(fresh)=>{beforeChange();control.setDataChannel(fresh);snap.channel=fresh;};
  // Tests model capture shape only and not remote pixels; actual browser canvas requires browser integration.
- global.document={createElement:()=>({width:0,height:0,getContext:()=>({drawImage(){},getImageData(){return {data:new Uint8ClampedArray(snap.width*snap.height*4)}}})})};
+ global.document={createElement:()=>({width:0,height:0,getContext:()=>({canvas:{},drawImage(){},getImageData(){return {data:new Uint8ClampedArray(snap.width*snap.height*4)}}})})};
  return {ctl,peer,channel,snap,messages,control,replace};
 }
 const connect=f=>f.ctl.connect({deviceId:'synthetic',password:'000000'});
@@ -77,4 +77,39 @@ test('hidden video uses the live track and rejects frames after disconnect',asyn
   await assert.rejects(f.ctl.capture({timeoutMs:300}),/取消/);
   assert.equal(closed,2);
  }finally{delete global.ImageCapture;f.ctl.disconnect()}
+});
+test('capture reuses canvas but owns its pixels and waits for the next decoded frame',async()=>{
+ const f=fixture();await connect(f);
+ let created=0;
+ const create=global.document.createElement;
+ global.document.createElement=()=>{created++;return create();};
+ try{
+  const first=await f.ctl.capture();
+  first.rgba[0]=123;
+  const next=f.ctl.capture({timeoutMs:300});
+  setTimeout(()=>{f.snap.sequence++;f.snap.frameAt=Date.now();},25);
+  const second=await next;
+  assert.equal(second.sequence,first.sequence+1);
+  assert.equal(second.rgba[0],0);
+  assert.equal(created,1);
+  const abort=new AbortController();
+  const stale=f.ctl.capture({signal:abort.signal,timeoutMs:300});
+  abort.abort();
+  await assert.rejects(stale,/取消/);
+ }finally{f.ctl.disconnect();}
+});
+test('a slow bitmap cannot replace coordinates from a more recent capture',async()=>{
+ const f=fixture();await connect(f);
+ let finish,closed=false;
+ global.ImageCapture=class{grabFrame(){return new Promise(r=>{finish=r;});}};
+ try{
+  f.snap.frameAt=Date.now()-5000;
+  const old=f.ctl.capture({timeoutMs:300});
+  f.snap.sequence++;f.snap.frameAt=Date.now();
+  const frame=await f.ctl.capture();
+  finish({width:704,height:396,close(){closed=true;}});
+  await assert.rejects(old,/取消/);
+  assert.equal(closed,true);
+  assert.equal(frame.sequence,f.snap.sequence);
+ }finally{delete global.ImageCapture;f.ctl.disconnect();}
 });

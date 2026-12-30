@@ -20,6 +20,9 @@ async function runtimeAssets() {
     files.set("/runtime-assets/engine/" + name, path.join(repo, "port/engine/wasm", name));
   for (const name of [
     "ort.wasm.min.mjs",
+    "ort.webgpu.min.mjs",
+    "ort-wasm-simd-threaded.asyncify.mjs",
+    "ort-wasm-simd-threaded.asyncify.wasm",
     "ort-wasm-simd-threaded.mjs",
     "ort-wasm-simd-threaded.wasm",
   ]) {

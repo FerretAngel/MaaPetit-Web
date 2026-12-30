@@ -3,6 +3,19 @@ import chromeBundle from './chrome/ko-KR';
 
 export default {
   pages: {
+    gpu: 'GPU 추론 가속(WebGPU)',
+    gpuHint: '다음 작업 시작 시 적용됩니다. 끄거나 WebGPU를 사용할 수 없으면 CPU에서 추론하고 스레드 수를 자동으로 선택합니다.',
+    cpu: 'CPU(WASM, 스레드 {{threads}}개)',
+    softwareGpu: 'WebGPU(소프트웨어 어댑터)',
+    lastBackend: '최근 추론 백엔드: {{device}}',
+    pendingBackend: '첫 모델 추론 후 백엔드가 표시됩니다.',
+    gpuReason: {
+      unavailable: '브라우저 또는 장치에서 WebGPU를 사용할 수 없습니다',
+      'software-adapter': '소프트웨어 어댑터만 감지되었습니다',
+      initialization: 'WebGPU 초기화 실패',
+      'unsupported-model': '이 모델에서는 WebGPU를 사용할 수 없습니다',
+      execution: 'WebGPU 실행 실패',
+    },
     isolationFailure: '작업을 실행하려면 교차 출처 격리가 필요합니다. 최신 Chrome에서 HTTPS로 접속한 뒤 사이트 저장소 및 서비스 워커를 허용하고 다시 시도하세요.',
     notificationsUnavailable: '정적 사이트에서는 QQ 연결과 푸시 알림을 지원하지 않습니다. 알림을 받으려면 로컬 웹 서버를 실행하세요.',
     storageHint: '동일한 출처의 다른 프로젝트에서 저장된 인증 정보에 접근할 수 있습니다. 공유 도메인에서는 비밀번호를 저장하지 마세요.',

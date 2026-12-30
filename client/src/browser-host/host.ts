@@ -2,6 +2,7 @@
  * Task entries and pipeline overrides are supplied by the original UI compiler.
  * No task-name tables, synthetic recognition, or additional business decisions.
  */
+import { browserInference, updateInferenceBackend } from './inference';
 import { transformQQ } from './connectionCredentials';
 import { notifyRun } from './qqNotification';
 import { createWorkspace, type Workspace } from './workspace';
@@ -48,6 +49,8 @@ const output = (id:string,line:string,stream='stderr') => emitHostEvent({type:'m
 function asObject(v: unknown): Record<string,unknown> { return v && typeof v==='object' ? v as Record<string,unknown> : {}; }
 async function readJson<T>(path:string,fallback:T):Promise<T> {const data=await workspace().read(path);return data?JSON.parse(decoder.decode(data)) as T:fallback;}
 interface RuntimeHost {
+  /** 在空闲时更新下一轮任务的推理后端。 */
+  setInference(options: ReturnType<typeof browserInference>): Promise<void>;
   prepareResources(): Promise<unknown>;
   runTask(entry:string, overrides:unknown, options:{signal:AbortSignal}):Promise<unknown>;
   stop(): Promise<unknown>|unknown;
@@ -64,6 +67,10 @@ let resourceEvents:{name:string;details:Record<string,unknown>}[]|undefined;
 let loadedResourceEvidence:{name:string;details:Record<string,unknown>}|undefined;
 function runtimeEvent(event:unknown) {
   const e=asObject(event);
+  if (e.kind === 'inference') {
+    updateInferenceBackend(e);
+    return;
+  }
   if(e.kind==='event'&&typeof e.name==='string'&&e.name.startsWith('Resource.Loading.')){
     const evidence={name:e.name,details:asObject(typeof e.details==='string'?JSON.parse(e.details):e.details)};
     resourceEvents?.push(evidence);
@@ -85,14 +92,23 @@ function runtimeEvent(event:unknown) {
     emitHostEvent({type:'maa-agent-event',payload:e.payload});
   }
 }
-async function getRuntime(){
+/**
+ * 首次创建时读取设置，此后只在准备或启动任务时切换，状态检查不干预运行中的任务。
+ * @param {boolean} configure 是否同步本轮任务的加速选项。
+ * @returns {Promise<RuntimeHost>} 共享的浏览器引擎。
+ */
+async function getRuntime(configure = false){
+  const { useAppStore } = await import('@/stores/appStore');
+  const inference = browserInference(useAppStore.getState().globalOptionValues.DirectMLAcceleration);
   if(!runtime){
     // Single shared worker/engine; connection and data adapters are not duplicated.
     const moduleUrl=runtimeRoot+'/runtime/index.mjs';
-    runtime=import(/* @vite-ignore */ moduleUrl).then(m=>m.createBrowserRuntimeHost({remote:remoteController,storage:workspace(),assets:{projectRoot,runtimeRoot},onEvent:runtimeEvent}) as Promise<RuntimeHost>);
+    runtime=import(/* @vite-ignore */ moduleUrl).then(m=>m.createBrowserRuntimeHost({remote:remoteController,storage:workspace(),assets:{projectRoot,runtimeRoot},onEvent:runtimeEvent,inference}) as Promise<RuntimeHost>);
     runtime.catch(()=>{runtime=undefined;});
   }
-  return runtime;
+  const engine = await runtime;
+  if (configure) await engine.setInference(inference);
+  return engine;
 }
 export function getBrowserRemote(){return remoteController;}
 export async function readBrowserDataText(path:string){const value=await workspace().read(path);if(!value)throw new Error('原数据文件尚未生成');return decoder.decode(value);}
@@ -144,7 +160,7 @@ function queue(id:string,s:Instance,tasks:Task[]){
   setTimeout(async()=>{
     let allSucceeded=true;const run=s.active;
     try{
-      const engine=await getRuntime();
+      const engine=await getRuntime(true);
       for(const taskId of ids){
         if(signal.aborted){allSucceeded=false;break;}
         const task=s.tasks.get(taskId)!;currentId=taskId;currentEntry=task.entry;nativeId=undefined;terminal=undefined;s.statuses[taskId]='running';s.overall='Running';changed(id,'task-started');
@@ -353,7 +369,7 @@ export async function browserHostFetch(input:RequestInfo|URL,init?:RequestInit):
       if(action==='resource/load'){
         const paths=body.paths as string[];
         if(!Array.isArray(paths)||paths.length!==1||paths[0]!==projectRoot+'/resource')throw new Error('此浏览器宿主加载原 MaaPetit 默认资源包');
-        const engine=await getRuntime();
+        const engine=await getRuntime(true);
         if(resourceEvents)throw new Error('资源正在加载');
         const evidence:{name:string;details:Record<string,unknown>}[]=[];resourceEvents=evidence;
         try{

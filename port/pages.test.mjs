@@ -19,9 +19,11 @@ const fixture = "tests/fixtures/glenn_sell/glenn_sell_1_blackband_3star.png";
 /**
  * 仅公开构建清单和两个测试文件，不提供 API、路由回退或跨源隔离头。
  * @param {import("node:test").TestContext} t 测试结束时清理本地服务器。
+ * @param {Map<string,string>} digests 本次部署的资源路径和摘要。
+ * @param {string[]} downloads 真实 HTTP 请求，包含 Worker 发起的下载。
  * @returns {Promise<string>} 带部署子目录的测试地址。
  */
-async function servePages(t) {
+async function servePages(t, digests, downloads) {
   const dist = path.resolve(
     import.meta.dirname,
     "../client",
@@ -34,6 +36,9 @@ async function servePages(t) {
     const file = path.resolve(dist, name);
     assert.ok(file.startsWith(dist + path.sep));
     files.set(prefix + name, file);
+    if (/^(runtime-assets|maapetit-project\/resource)\//.test(name)) {
+      digests.set(name, line.slice(0, 64));
+    }
   }
   files.set(prefix, files.get(prefix + "index.html"));
   files.set(prefix + fixture, path.resolve(import.meta.dirname, "..", fixture));
@@ -52,9 +57,10 @@ async function servePages(t) {
     ".woff2": "font/woff2",
   };
   const server = createServer((req, res) => {
-    const file = files.get(
-      decodeURIComponent(new URL(req.url, "http://localhost").pathname),
-    );
+    const pathname = decodeURIComponent(new URL(req.url, "http://localhost").pathname);
+    const file = files.get(pathname);
+    const relative = pathname.slice(prefix.length);
+    if (digests.has(relative)) downloads.push(relative);
     if (!file) return res.writeHead(404).end();
     res.setHeader(
       "Content-Type",
@@ -98,6 +104,56 @@ async function inspectFixture(imagePath) {
 }
 
 /**
+ * 等待异步数据库事务完成，不依赖帧回调对 Promise 的处理。
+ * @param {import('playwright-core').Page} page 静态站点页面。
+ * @param {string[]} expected 排序后的独立文件摘要。
+ * @returns {Promise<void>} 数据已持久化。
+ */
+async function waitForCache(page, expected) {
+  for (let attempt = 0; attempt < 360; attempt++) {
+    if (await page.evaluate(cacheIsReady, expected)) return;
+    await delay(250);
+  }
+  assert.fail('后台缓存未在预期时间内提交所有资源');
+}
+
+/**
+ * 在页面上下文中检查缓存只包含发布清单的内容摘要。
+ * @param {string[]} expected 排序后的唯一 SHA-256 列表。
+ * @returns {Promise<boolean>} 所有资源已提交并回收旧内容。
+ */
+async function cacheIsReady(expected) {
+  const name = 'MaaPetit-runtime:' + new URL('.', location.href);
+  if (!(await indexedDB.databases()).some(db => db.name === name)) return false;
+  const request = indexedDB.open(name);
+  await new Promise(resolve => { request.onsuccess = resolve; });
+  const db = request.result;
+  const keys = db.transaction('assets').objectStore('assets').getAllKeys();
+  await new Promise(resolve => { keys.onsuccess = resolve; });
+  db.close();
+  return JSON.stringify(keys.result) === JSON.stringify(expected);
+}
+
+/**
+ * 在真实模型 Worker 中执行空白帧推理，覆盖 ORT 子模块与 WASM 的缓存路径。
+ * @returns {Promise<boolean>} 返回了非空张量。
+ */
+async function inferFish() {
+  const { createModelHost } = await import(new URL("runtime-assets/engine/src/model-host.mjs", location.href));
+  const host = createModelHost({
+    loadModel: async name => new Uint8Array(await (await fetch(name)).arrayBuffer()),
+  });
+  try {
+    const model = "maapetit-project/resource/model/fish/fish_det.onnx";
+    const { inputDims } = await host.describe(model);
+    const input = new Float32Array(inputDims.reduce((a, b) => a * b));
+    return (await host.infer(model, inputDims, input)).data.length > 0;
+  } finally {
+    await host.dispose();
+  }
+}
+
+/**
  * 等待 Pages 节点同步到本次构建，避免刚部署时验证到上一版。
  * @param {import("playwright-core").APIRequestContext} request 独立浏览器上下文的请求客户端。
  * @returns {Promise<void>} 线上清单与部署前通过验收的产物一致。
@@ -125,7 +181,8 @@ test(
   "Pages 首访、隔离、CrossDesk 和任务引擎",
   { timeout: 240000 },
   async (t) => {
-    const base = published || (await servePages(t));
+    const digests = new Map(), downloads = [];
+    const base = published || (await servePages(t, digests, downloads));
     const browser = await chromium.launch({
       channel: "chrome",
       executablePath: process.env.MAAPETIT_CHROME,
@@ -165,6 +222,41 @@ test(
       assert.equal(visits, 2, "首次进入静态站点只应重载一次");
     }
 
+    // 只统计构建白名单的网络流量。验证首次预取、不同调用方并发命中和增量恢复。
+    if (!published) {
+      const expected = [...new Set(digests.values())].sort();
+      await page.evaluate(async () => {
+        await Promise.all(Array.from({ length: 3 }, async () => {
+          const model = await fetch('maapetit-project/resource/model/fish/fish_det.onnx');
+          if (!model.ok) throw Error('缺少鱼影检测模型');
+          await model.arrayBuffer();
+        }));
+      });
+      await waitForCache(page, expected);
+      assert.deepEqual(downloads.map(name => digests.get(name)).sort(), expected);
+      t.diagnostic('首次加载的独立资源数 ' + downloads.length);
+
+      const missing = 'runtime-assets/engine/engine.js';
+      await page.evaluate(async digest => {
+        const request = indexedDB.open('MaaPetit-runtime:' + new URL('.', location.href));
+        await new Promise(resolve => { request.onsuccess = resolve; });
+        const db = request.result;
+        const tx = db.transaction('assets', 'readwrite');
+        tx.objectStore('assets').put(new Blob(['obsolete']), 'obsolete');
+        tx.objectStore('assets').delete(digest);
+        await new Promise(resolve => { tx.oncomplete = resolve; });
+        db.close();
+      }, digests.get(missing));
+      downloads.length = 0;
+      await page.reload();
+      await page.getByRole("checkbox").first().waitFor();
+      await waitForCache(page, expected);
+      assert.deepEqual(downloads, [missing], '仅补齐缺失的资源并清理旧版本');
+      downloads.length = 0;
+      await page.reload();
+      await page.getByRole("checkbox").first().waitFor();
+    }
+
     // 加载实际客户端和运行时模块，但不连接外部设备。
     await page.evaluate(async () => {
       await import(new URL("runtime-assets/runtime/index.mjs", location.href));
@@ -186,6 +278,8 @@ test(
         status: 3000,
         captured: true,
       });
+      assert.ok(await page.evaluate(inferFish), "实际 ORT Worker 完成鱼影模型推理");
+      assert.deepEqual(downloads, [], '暖缓存任务运行期间不应重新下载公开资源');
     }
     assert.deepEqual(errors, []);
   },

@@ -3,6 +3,19 @@ import chromeBundle from './chrome/ja-JP';
 
 export default {
   pages: {
+    gpu: 'GPU 推論アクセラレーション（WebGPU）',
+    gpuHint: '次回のタスク開始時に適用します。オフまたは WebGPU が利用できない場合は、CPU で推論しスレッド数を自動選択します。',
+    cpu: 'CPU（WASM、{{threads}} スレッド）',
+    softwareGpu: 'WebGPU（ソフトウェアアダプター）',
+    lastBackend: '直近の推論バックエンド：{{device}}',
+    pendingBackend: '初回のモデル推論後にバックエンドを表示します',
+    gpuReason: {
+      unavailable: 'ブラウザーまたはデバイスが WebGPU に非対応です',
+      'software-adapter': 'ソフトウェアアダプターのみ検出しました',
+      initialization: 'WebGPU の初期化に失敗しました',
+      'unsupported-model': 'このモデルでは WebGPU を利用できません',
+      execution: 'WebGPU の実行に失敗しました',
+    },
     isolationFailure: 'タスクの実行にはクロスオリジン分離が必要です。最新の Chrome で HTTPS のサイトを開き、ストレージと Service Worker を許可して再試行してください。',
     notificationsUnavailable: '静的サイトでは QQ の連携と通知を利用できません。通知にはローカルのウェブサーバーが必要です。',
     storageHint: '同一オリジンの他のプロジェクトから保存済みの認証情報にアクセスできる場合があります。共有ドメインではパスワードの保存を避けてください。',

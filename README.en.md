@@ -20,7 +20,12 @@ MaaPetit-Web is an independently maintained browser port of [architect9331/MaaPe
 2. For automation, [install and run CrossDesk](https://www.crossdesk.cn/download/) on an authorized Windows gaming PC. Keep it online and launch *Petit Planet* manually.
 3. On the [CrossDesk connection screen](docs/images/web-crossdesk.png), enter the **device ID** and **connection password** shown on the PC, then select **Connect**. Verify any control request before approving it on the PC. You can also open the connection panel from the bottom left of the main screen.
 4. Wait for the screen dimensions to appear and check the remote preview. Keep the game in the foreground and unobstructed. Check that the selected resources and aspect ratio match the game.
-5. Try one task first. For example, select the daily preset, enable only the mailbox task and keep read mail. Review the settings, then select **Start Tasks**. The first run downloads the runtime and models. Keep the tab open and watch the log. If you choose **Connect and start** when prompted, the selected tasks start as soon as the connection succeeds.
+5. Try one task first. For example, select the daily preset, enable only the mailbox task and keep read mail. Review the settings, then select **Start Tasks**. Keep the tab open and watch the log. If you choose **Connect and start** when prompted, the selected tasks start as soon as the connection succeeds.
+
+## Task resources and inference acceleration
+
+- Opening a production build starts a background download of the task engine, Python environment, models and templates. The first visit uses about **250 MiB** even if you only browse the guides. Later visits to the same site in the same browser reuse IndexedDB entries and download only changed or missing files. If storage is blocked, full or cleared, starting a task may require another download.
+- Under [Settings → Display & Engine](docs/images/web-inference.png), turn on **GPU inference acceleration (WebGPU)** to try the GPU the next time you start tasks. The default CPU backend selects the WASM thread count automatically. Unsupported browsers, devices and models fall back to the CPU. After inference starts, the switch shows the most recently used backend and any fallback reason. Performance depends on the device.
 
 ## What changes in the browser?
 

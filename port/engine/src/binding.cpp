@@ -2,6 +2,7 @@
 #include <meojson/json.hpp>
 #include <emscripten.h>
 #include <opencv2/core/utility.hpp>
+#include <opencv2/imgproc.hpp>
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
@@ -28,12 +29,12 @@ struct Session {
  uint64_t next_callback=0;
  uint64_t active_task=0;
  uint64_t connection=0, loading=0;
- bool closing=false, overflow=false;
+ bool closing=false, overflow=false, raw_frames=false;
  std::atomic_bool cancelled=false;
  std::atomic_bool online=false;
  std::string connection_id;
  uint64_t next_host=0;
- struct Reply { bool ready=false,accepted=false; std::vector<uint8_t> bytes; };
+ struct Reply { bool ready=false,accepted=false; std::vector<uint8_t> bytes; int width=0,height=0; };
  std::map<std::string,Reply> host_requests;
  std::string response;
 };
@@ -41,10 +42,19 @@ using B=std::unique_ptr<MaaStringBuffer, decltype(&MaaStringBufferDestroy)>;
 B sb(){return {MaaStringBufferCreate(),MaaStringBufferDestroy};}
 std::string str(MaaStringBuffer* b){const char* p=MaaStringBufferGet(b);return p?p:"";}
 J rect(const MaaRect* r){return r?J(json::array{r->x,r->y,r->width,r->height}):J(nullptr);}
+// Notify on empty-to-nonempty transitions. Defer the poll until this lock is
+// released, including when Emscripten already runs on the main thread.
+void enqueue(Session& s,J value) {
+ bool wake=s.events.empty();
+ s.events.push_back(std::move(value));
+ if(wake)MAIN_THREAD_ASYNC_EM_ASM({
+   queueMicrotask(function(){ if(Module['maaWake'])Module['maaWake']($0); });
+ }, &s);
+}
 void emit(Session& s,J x) {
  std::lock_guard lk(s.mx);
  if(s.events.size()>=4096){s.overflow=true;return;}
- s.events.push_back(std::move(x));
+ enqueue(s,std::move(x));
 }
 // Thin standard CustomController: the authorized RemoteIO implementation owns
 // connectivity, actual input acceptance and the single input release ledger.
@@ -55,25 +65,33 @@ MaaControllerFeature features(void*){return MaaControllerFeature_UseMouseDownAnd
 // Native controller work executes on the C++ worker, while the browser main
 // thread services this request. The deadline is for a broken host RPC only,
 // not a per-task/scene deadline. Individual actual IO failures return false.
-bool host_request(Session& s,J request,bool cleanup,std::vector<uint8_t>* bytes=nullptr){
+bool host_request(Session& s,J request,bool cleanup,Session::Reply* result=nullptr){
  std::unique_lock lk(s.mx);
  if(s.closing||s.overflow||(!cleanup&&s.cancelled)||s.events.size()>=4096)return false;
  auto id=std::to_string(++s.next_host);
  s.host_requests.emplace(id,Session::Reply{});
  request["id"]=id;request["cleanup"]=cleanup;
- s.events.push_back(std::move(request));
+ enqueue(s,std::move(request));
  auto deadline=Clock::now()+std::chrono::seconds(30);
  s.cv.wait_until(lk,deadline,[&]{return s.closing||(!cleanup&&s.cancelled)||s.host_requests.at(id).ready;});
  auto reply=std::move(s.host_requests.at(id));s.host_requests.erase(id);
  bool ok=reply.ready&&reply.accepted&&!s.closing&&(cleanup||!s.cancelled);
- if(ok&&bytes)*bytes=std::move(reply.bytes);
- s.events.push_back(json::object{{"kind","hostResult"},{"id",id},{"accepted",ok}});
+ if(ok&&result)*result=std::move(reply);
+ enqueue(s,json::object{{"kind","hostResult"},{"id",id},{"accepted",ok}});
  return ok;
 }
+constexpr size_t max_image_bytes=32u*1024*1024;
+bool valid_frame(int width,int height,int channels,size_t length){
+ return width>0 && height>0 && length<=max_image_bytes && uint64_t(width)*height*channels==length;
+}
 MaaBool capture(void* p,MaaImageBuffer* out){
- auto& s=*static_cast<Session*>(p);std::vector<uint8_t> bytes;
- if(!host_request(s,json::object{{"kind","captureRequest"}},false,&bytes)||bytes.empty())return false;
- return MaaImageBufferSetEncoded(out,bytes.data(),bytes.size());
+ auto& s=*static_cast<Session*>(p);Session::Reply frame;
+ if(!host_request(s,json::object{{"kind","captureRequest"}},false,&frame)||frame.bytes.empty())return false;
+ if(!frame.width&&!frame.height)return MaaImageBufferSetEncoded(out,frame.bytes.data(),frame.bytes.size());
+ if(!valid_frame(frame.width,frame.height,4,frame.bytes.size()))return false;
+ cv::Mat rgba(frame.height,frame.width,CV_8UC4,frame.bytes.data()),bgr;
+ cv::cvtColor(rgba,bgr,cv::COLOR_RGBA2BGR);
+ return MaaImageBufferSetRawData(out,bgr.data,bgr.cols,bgr.rows,CV_8UC3);
 }
 bool action(Session& s,J e,bool cleanup=false){
  e["kind"]="actionRequest";
@@ -101,6 +119,27 @@ J recognition(MaaTasker* tasker,MaaRecoId id){
  return json::object{{"ok",algorithm!="Unsupported"},{"id",std::to_string(id)},{"name",str(node.get())},{"algorithm",algorithm},{"hit",bool(hit)},{"box",rect(&box)},{"raw_detail",str(detail.get())}};
 }
 bool release_all(Session& s){return action(s,json::object{{"type","ReleaseAll"}},true);}
+// Copy before releasing the SDK buffer. The JS side consumes each token once.
+bool store_image(Session& s,const MaaImageBuffer* image,const std::string& token,J& metadata){
+ const uint8_t* bytes=nullptr;
+ size_t length=0;
+ if(s.raw_frames){
+   int width=MaaImageBufferWidth(image), height=MaaImageBufferHeight(image);
+   if(width<=0||height<=0||MaaImageBufferChannels(image)!=3||uint64_t(width)*height*3>max_image_bytes)return false;
+   bytes=static_cast<const uint8_t*>(MaaImageBufferGetRawData(image));
+   length=size_t(width)*height*3;
+   metadata["width"]=width;
+   metadata["height"]=height;
+ }else{
+   bytes=MaaImageBufferGetEncoded(image);
+   length=MaaImageBufferGetEncodedSize(image);
+ }
+ if(!bytes||!length||length>max_image_bytes)return false;
+ std::lock_guard lk(s.mx);
+ if(s.captures.size()>=8)return false;
+ s.captures[token].assign(bytes,bytes+length);
+ return true;
+}
 J process(Session& s,MaaContext* ctx,const Command& c){
  auto v=json::parse(c.payload);
  if(!v)return json::object{{"ok",false},{"error","invalid payload"}};
@@ -108,7 +147,12 @@ J process(Session& s,MaaContext* ctx,const Command& c){
  if(c.op=="recognition"||c.op=="recognitionDirect"){
    auto image=std::unique_ptr<MaaImageBuffer,decltype(&MaaImageBufferDestroy)>(MaaImageBufferCreate(),MaaImageBufferDestroy);
    if(!c.image.empty()){
-     if(!MaaImageBufferSetEncoded(image.get(),const_cast<uint8_t*>(c.image.data()),c.image.size()))return json::object{{"ok",false},{"error","invalid recognition image"}};
+     const int width=v->get("width",0),height=v->get("height",0);
+     auto bytes=const_cast<uint8_t*>(c.image.data());
+     const bool valid=width||height
+         ? valid_frame(width,height,3,c.image.size())&&MaaImageBufferSetRawData(image.get(),bytes,width,height,CV_8UC3)
+         : MaaImageBufferSetEncoded(image.get(),bytes,c.image.size());
+     if(!valid)return json::object{{"ok",false},{"error","invalid recognition image"}};
    }else{
      const auto sid=MaaControllerPostScreencap(s.controller);
      if(MaaControllerWait(s.controller,sid)!=MaaStatus_Succeeded||!MaaControllerCachedImage(s.controller,image.get()))return json::object{{"ok",false},{"error","native capture failed"}};
@@ -120,10 +164,9 @@ J process(Session& s,MaaContext* ctx,const Command& c){
    auto image=std::unique_ptr<MaaImageBuffer,decltype(&MaaImageBufferDestroy)>(MaaImageBufferCreate(),MaaImageBufferDestroy);
    const auto sid=MaaControllerPostScreencap(s.controller);
    if(MaaControllerWait(s.controller,sid)!=MaaStatus_Succeeded||!MaaControllerCachedImage(s.controller,image.get()))return json::object{{"ok",false},{"error","native capture failed"}};
-   const auto bytes=MaaImageBufferGetEncoded(image.get());auto len=MaaImageBufferGetEncodedSize(image.get());
-   if(!bytes||!len||len>32*1024*1024)return json::object{{"ok",false},{"error","invalid native capture"}};
-   {std::lock_guard lk(s.mx);if(s.captures.size()>=8)return json::object{{"ok",false},{"error","capture result queue full"}};s.captures[c.token]=std::vector<uint8_t>(bytes,bytes+len);}
-   return json::object{{"ok",true},{"imageToken",c.token}};
+   J result=json::object{{"ok",true},{"imageToken",c.token}};
+   if(!store_image(s,image.get(),c.token,result))return json::object{{"ok",false},{"error","invalid or oversized native capture"}};
+   return result;
  }
  if(c.op=="resolution"){int32_t width=0,height=0;bool ok=MaaControllerGetResolution(s.controller,&width,&height);return json::object{{"ok",ok},{"width",width},{"height",height}};}
  if(c.op=="rawSize"){bool raw=v->get("enabled",false);return json::object{{"ok",bool(MaaControllerSetOption(s.controller,MaaCtrlOption_ScreenshotUseRawSize,&raw,sizeof raw))}};}
@@ -188,10 +231,9 @@ MaaBool callback(MaaContext* ctx,MaaTaskId task,const char* node,const char* act
 }
 MaaBool recognition_callback(MaaContext* ctx,MaaTaskId task,const char* node,const char* name,const char* param,const MaaImageBuffer* image,const MaaRect* roi,void* p,MaaRect* out_box,MaaStringBuffer* out_detail){
  auto& s=*static_cast<Session*>(p);auto id=open_callback(s);
- const auto bytes=MaaImageBufferGetEncoded(image);auto len=MaaImageBufferGetEncodedSize(image);
- if(!bytes||!len){std::lock_guard lk(s.mx);s.requests.erase(id);return false;}
- {std::lock_guard lk(s.mx);s.captures[id]=std::vector<uint8_t>(bytes,bytes+len);}
- emit(s,json::object{{"kind","recognitionCallback"},{"id",id},{"taskId",std::to_string(task)},{"nodeName",node?node:""},{"customRecognitionName",name?name:""},{"customRecognitionParam",param?param:"{}"},{"imageToken",id},{"roi",rect(roi)}});
+ J message=json::object{{"kind","recognitionCallback"},{"id",id},{"taskId",std::to_string(task)},{"nodeName",node?node:""},{"customRecognitionName",name?name:""},{"customRecognitionParam",param?param:"{}"},{"imageToken",id},{"roi",rect(roi)}};
+ if(!store_image(s,image,id,message)){std::lock_guard lk(s.mx);s.requests.erase(id);return false;}
+ emit(s,std::move(message));
  auto result=callback_loop(s,ctx,id);
  if(!result.get("success",false))return false;
  auto box=result.get("box",std::vector<int>{});
@@ -204,9 +246,9 @@ void destroy(Session* s){
 }
 }
 extern "C" {
-EMSCRIPTEN_KEEPALIVE Session* web_engine_create(int online,const char* connection_id){
+EMSCRIPTEN_KEEPALIVE Session* web_engine_create(int online,const char* connection_id,int raw_frames){
  static std::once_flag configure_cv;std::call_once(configure_cv,[]{cv::setNumThreads(4);});
- auto s=new Session;s->online=online!=0;s->connection_id=connection_id?connection_id:"";
+ auto s=new Session;s->raw_frames=raw_frames!=0;s->online=online!=0;s->connection_id=connection_id?connection_id:"";
  auto& c=s->callbacks;c.connect=connect;c.connected=connected;c.request_uuid=uuid;c.get_features=features;c.screencap=capture;c.click=click;c.swipe=swipe;c.click_key=key;c.key_down=down;c.key_up=up;c.scroll=scroll;c.inactive=inactive;c.start_app=reject_app;c.stop_app=reject_app;c.shell=reject_shell;c.touch_down=pointer_down;c.touch_move=move;c.touch_up=pointer_up;c.relative_move=relative_move;c.input_text=input_text;
  s->controller=MaaCustomControllerCreate(&s->callbacks,s);s->resource=MaaResourceCreate();s->tasker=MaaTaskerCreate();
  if(!s->controller||!s->resource||!s->tasker){destroy(s);return nullptr;}
@@ -216,7 +258,7 @@ EMSCRIPTEN_KEEPALIVE Session* web_engine_create(int online,const char* connectio
  return s;
 }
 EMSCRIPTEN_KEEPALIVE void web_engine_connection_state(Session* s,int online){if(s)s->online=online!=0;}
-EMSCRIPTEN_KEEPALIVE int web_engine_host_reply(Session* s,const char* id,int accepted,const uint8_t* bytes,int len){if(!s||!id||len<0||len>32*1024*1024||(!bytes&&len))return 0;std::lock_guard lk(s->mx);auto i=s->host_requests.find(id);if(i==s->host_requests.end()||i->second.ready)return 0;i->second.ready=true;i->second.accepted=accepted;if(len)i->second.bytes.assign(bytes,bytes+len);s->cv.notify_all();return 1;}
+EMSCRIPTEN_KEEPALIVE int web_engine_host_reply(Session* s,const char* id,int accepted,const uint8_t* bytes,int len,int width,int height){if(!s||!id||len<0||len>32*1024*1024||(!bytes&&len))return 0;std::lock_guard lk(s->mx);auto i=s->host_requests.find(id);if(i==s->host_requests.end()||i->second.ready)return 0;i->second.ready=true;i->second.accepted=accepted;i->second.width=width;i->second.height=height;if(len)i->second.bytes.assign(bytes,bytes+len);s->cv.notify_all();return 1;}
 EMSCRIPTEN_KEEPALIVE int web_engine_connection(Session* s){return s?MaaControllerStatus(s->controller,s->connection):0;}
 EMSCRIPTEN_KEEPALIVE int web_engine_load(Session* s,const char* path){if(!s||!path||MaaTaskerRunning(s->tasker))return 0;s->loading=MaaResourcePostBundle(s->resource,path);return s->loading!=0;}
 EMSCRIPTEN_KEEPALIVE int web_engine_load_status(Session* s){return s?MaaResourceStatus(s->resource,s->loading):0;}

@@ -2,28 +2,61 @@
 import {createOrtBridge} from './ort-bridge/bridge.mjs';
 const terminal = new Set([3000,4000,0]);
 const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms));
-export async function createEngine({createModule,locateFile,workerFactory,connected,connectionId,onEvent=()=>{},actionBroker,captureBroker,ownsModule=true}){
+export async function createEngine({createModule,locateFile,workerFactory,inference,models,connected,connectionId,onEvent=()=>{},actionBroker,captureBroker,binaryFrames=false,ownsModule=true}){
  if(typeof connected!=='function'||typeof actionBroker!=='function'||typeof captureBroker!=='function')throw TypeError('Actual controller functions required');
  const module=await createModule({locateFile});
- const ort=createOrtBridge({module,requestPtr:module._maa_browser_nn_mailbox,workerFactory,onEvent:e=>onEvent({kind:'inference',...e})});
+ const ort=createOrtBridge({module,inference,models,requestPtr:module._maa_browser_nn_mailbox,workerFactory,onEvent:e=>onEvent({kind:'inference',...e})});
  await ort.ready;
- let handle=module.ccall('web_engine_create','number',['number','string'],[+!!connected(),String(connectionId||'')]);
- if(!handle){ort.dispose();if(ownsModule)module.PThread?.terminateAllThreads();throw Error('Maa engine creation failed');}
+ let handle=module.ccall('web_engine_create','number',['number','string','number'],[+!!connected(),String(connectionId||''),+binaryFrames]);
+ if(!handle){await ort.dispose();if(ownsModule)module.PThread?.terminateAllThreads();throw Error('Maa engine creation failed');}
  const call=(name,result,types=[],args=[])=>module.ccall('web_engine_'+name,result,['number',...types],[handle,...args]);
  let lastCaptureError;
  let disposed=false,running=false,stopRequested=false,serial=0;
  const callbacks=new Map(),recognizers=new Map(),active=new Set(),pending=new Map(),hostRequests=new Map();
  const emit=e=>{try{onEvent(e);}catch(error){console.error(error);}};
  const live=()=>{if(disposed||!handle)throw Error('Maa engine disposed');};
- const bytesAt=token=>{const n=call('capture_size','number',['string'],[token]);const p=call('capture_ptr','number');if(!p||!n)throw Error('Native image unavailable');return module.HEAPU8.slice(p,p+n);};
+ // A single scratch allocation is safe because each C++ entry point copies
+ // the input before returning. Never hold a HEAP view across a call or await.
+ const maxBytes=32*1024*1024;
+ let scratch=0,capacity=0;
+ /** Copy one bounded input into the engine, reusing its upload buffer. */
+ function upload(bytes){
+  if(!bytes?.byteLength||bytes.byteLength>maxBytes)throw RangeError('Image size out of range');
+  if(bytes.byteLength>capacity){
+   if(scratch)module._free(scratch);
+   scratch=0;capacity=0;
+   scratch=module._malloc(bytes.byteLength);
+   if(!scratch)throw Error('Image allocation failed');
+   capacity=bytes.byteLength;
+  }
+  module.HEAPU8.set(bytes,scratch);
+  return scratch;
+ }
+ /** Consume a native image token before another callback can reuse the snapshot. */
+ function readFrame({imageToken,width,height}){
+  const n=call('capture_size','number',['string'],[imageToken]);
+  const p=call('capture_ptr','number');
+  if(!p||!n||n>maxBytes||p+n>module.HEAPU8.byteLength)throw Error('Native image unavailable');
+  const data=module.HEAPU8.slice(p,p+n);
+  if(!binaryFrames)return data;
+  if(!(width>0&&height>0&&width*height*3===n))throw Error('Invalid BGR frame');
+  return {width,height,data};
+ }
  function command(id,op,payload={},image){
   live();const token='command-'+(++serial);
   return new Promise((resolve,reject)=>{
    pending.set(token,{id,op,resolve,reject});let ok;
-   if(image!==undefined){
-    if(!(image instanceof Uint8Array)||!image.length){pending.delete(token);reject(TypeError('Encoded image required'));return;}
-    const ptr=module._malloc(image.length);try{if(!ptr)throw Error('Image allocation failed');module.HEAPU8.set(image,ptr);ok=call('command_image','number',['string','string','string','string','number','number'],[id,token,op,JSON.stringify(payload),ptr,image.length]);}finally{if(ptr)module._free(ptr);}
-   }else ok=call('command','number',['string','string','string','string'],[id,token,op,JSON.stringify(payload)]);
+   try{
+    if(image!==undefined){
+     const bytes=image.data??image;
+     if(!(bytes instanceof Uint8Array))throw TypeError('Image bytes required');
+     if(image.data){
+      if(!(Number.isSafeInteger(image.width)&&Number.isSafeInteger(image.height)&&image.width>0&&image.height>0&&image.width*image.height*3===bytes.length))throw RangeError('Invalid BGR input');
+      payload={...payload,width:image.width,height:image.height};
+     }
+     ok=call('command_image','number',['string','string','string','string','number','number'],[id,token,op,JSON.stringify(payload),upload(bytes),bytes.length]);
+    }else ok=call('command','number',['string','string','string','string'],[id,token,op,JSON.stringify(payload)]);
+   }catch(error){pending.delete(token);reject(error);return;}
    if(!ok){pending.delete(token);reject(Error('Maa context callback unavailable'));}
   });
  }
@@ -35,7 +68,7 @@ export async function createEngine({createModule,locateFile,workerFactory,connec
   capture:async()=>{
    const response=await command(e.id,'capture');
    if(!response?.ok||!response.imageToken)throw Error(lastCaptureError || response?.error || '截图未返回图像');
-   return bytesAt(response.imageToken);
+   return readFrame(response);
   },
   connected:async()=>(await command(e.id,'connected')).connected,
   getResolution:()=>command(e.id,'resolution'),
@@ -52,7 +85,7 @@ export async function createEngine({createModule,locateFile,workerFactory,connec
  function dispatch(e){
   const recognition=e.kind==='recognitionCallback';active.add(e.id);
   const handler=(recognition?recognizers:callbacks).get(recognition?e.customRecognitionName:e.customActionName);
-  let image;try{if(recognition)image=bytesAt(e.imageToken);}catch(error){emit({kind:'callbackError',id:e.id,error:String(error)});}
+  let image;try{if(recognition)image=readFrame(e);}catch(error){emit({kind:'callbackError',id:e.id,error:String(error)});}
   Promise.resolve().then(async()=>{
    if(!handler)throw Error('Original custom callback not registered');
    const result=await handler({...e,context:contextFor(e),...(recognition?{image}: {})});
@@ -64,21 +97,30 @@ export async function createEngine({createModule,locateFile,workerFactory,connec
  function service(e){
   const cancel=new AbortController();hostRequests.set(e.id,{cancel,cleanup:e.cleanup});
   let replied=false;
-  const respond=(accepted,bytes)=>{
-   if(replied||disposed)return;replied=true;hostRequests.delete(e.id);
-   let ptr=0;try{
-    if(bytes?.length){ptr=module._malloc(bytes.length);if(!ptr)throw Error('Host allocation failed');module.HEAPU8.set(bytes,ptr);}
-    call('host_reply','number',['string','number','number','number'],[e.id,+accepted,ptr,bytes?.length??0]);
-   }catch(error){emit({kind:'ioError',operation:e.type||'capture',error:String(error)});call('host_reply','number',['string','number','number','number'],[e.id,0,0,0]);}finally{if(ptr)module._free(ptr);}
+  const respond=(accepted,frame)=>{
+   if(replied||disposed)return;
+   replied=true;hostRequests.delete(e.id);
+   const reply=(ok,ptr=0,size=0,width=0,height=0)=>call('host_reply','number',['string','number','number','number','number','number'],[e.id,+ok,ptr,size,width,height]);
+   try{
+    if(!frame)return reply(accepted);
+    if(frame instanceof Uint8Array)return reply(accepted,upload(frame),frame.length);
+    const {rgba,width,height}=frame;
+    if(!(rgba instanceof Uint8ClampedArray||rgba instanceof Uint8Array)||!Number.isSafeInteger(width)||!Number.isSafeInteger(height)||width<=0||height<=0||rgba.length!==4*width*height)throw Error('Invalid RGBA input');
+    reply(accepted,upload(rgba),rgba.length,width,height);
+   }catch(error){
+    if(e.kind==='captureRequest')lastCaptureError=String(error);
+    emit({kind:'ioError',operation:e.type||'capture',error:String(error)});
+    reply(false);
+   }
   };
   cancel.signal.addEventListener('abort',()=>respond(false),{once:true});
   Promise.resolve().then(async()=>{
    if(cancel.signal.aborted)return;
    if(e.kind==='captureRequest'){
     lastCaptureError=undefined;
-    const bytes=await captureBroker({signal:cancel.signal});
-    if(!(bytes instanceof Uint8Array)||!bytes.length)throw Error('Actual screenshot unavailable');
-    respond(true,bytes);
+    const frame=await captureBroker({signal:cancel.signal});
+    if(!frame)throw Error('Actual screenshot unavailable');
+    respond(true,frame);
    }else{
     const result=await actionBroker(e,{signal:cancel.signal});
     if(!result?.ok)emit({kind:'ioError',operation:e.type,error:result?.reason||'RemoteIO rejected the input'});
@@ -104,9 +146,19 @@ export async function createEngine({createModule,locateFile,workerFactory,connec
    }
   }
  }
- const timer=setInterval(pump,5);
+ // Emscripten wakes the UI for queued work even when background timers
+ // are throttled. Keep a low-frequency fallback for connection changes.
+ const wake=id=>{if(id===handle)pump();};
+ module.maaWake=wake;
+ const timer=setInterval(pump,100);
+ function releasePump(){
+  clearInterval(timer);
+  if(module.maaWake===wake)delete module.maaWake;
+  if(scratch)module._free(scratch);
+  scratch=capacity=0;
+ }
  async function waitTerminal(fn,signal){for(;;){const result=fn();if(terminal.has(result))return result;if(signal?.aborted)throw signal.reason||Error('Cancelled');await delay(15);}}
- if(await waitTerminal(()=>call('connection','number'))!==3000){clearInterval(timer);ort.dispose();call('dispose','number');if(ownsModule)module.PThread?.terminateAllThreads();throw Error('Actual controller connection failed');}
+ if(await waitTerminal(()=>call('connection','number'))!==3000){releasePump();await ort.dispose();call('dispose','number');if(ownsModule)module.PThread?.terminateAllThreads();throw Error('Actual controller connection failed');}
  const stop=()=>{
   if(disposed||!running)return false;
   stopRequested=true;
@@ -116,6 +168,16 @@ export async function createEngine({createModule,locateFile,workerFactory,connec
  };
  return {
   module,
+  /**
+   * 仅在任务外切换推理设备并释放旧 Worker 的会话。
+   * @param {object} options 推理后端与线程数。
+   * @returns {Promise<void>} 新 Worker 已就绪。
+   */
+  async setInference(options) {
+    live();
+    if (running) throw Error('Cannot change inference backend during a task');
+    await ort.setInference(options);
+  },
   putFile(path,data){live();if(!path.startsWith('/resources/'))throw Error('Invalid resource path');module.FS.mkdirTree(path.slice(0,path.lastIndexOf('/')));module.FS.writeFile(path,data);},
   async load(path,{signal}={}){live();if(running||!path.startsWith('/resources/'))throw Error('Invalid load');if(!call('load','number',['string'],[path])||await waitTerminal(()=>call('load_status','number'),signal)!==3000||!call('bind','number'))throw Error('Maa resource load/bind failed');},
   registerCustomAction(name,handler){if(running||typeof handler!=='function'||!call('register','number',['string'],[name]))throw Error('Maa CustomAction registration failed: '+name);callbacks.set(name,handler);},
@@ -133,6 +195,6 @@ export async function createEngine({createModule,locateFile,workerFactory,connec
    }finally{signal?.removeEventListener('abort',stop);running=false;pump();}
   },
   stop,
-  async dispose(){if(disposed)return;if(running)throw Error('Stop and await Maa Tasker before dispose');while(!call('dispose','number')){pump();await delay(15);}disposed=true;clearInterval(timer);ort.dispose();handle=0;if(ownsModule)module.PThread?.terminateAllThreads();}
+  async dispose(){if(disposed)return;if(running)throw Error('Stop and await Maa Tasker before dispose');while(!call('dispose','number')){pump();await delay(15);}disposed=true;releasePump();await ort.dispose();handle=0;if(ownsModule)module.PThread?.terminateAllThreads();}
  };
 }

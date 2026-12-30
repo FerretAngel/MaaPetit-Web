@@ -6,7 +6,7 @@ from pathlib import Path
 import base64
 import hashlib
 import numpy as np
-from runtime_adapter import Controller, call
+from runtime_adapter import Controller, call, receive_array
 
 
 def install_platform():
@@ -94,14 +94,17 @@ def install_platform():
             self.digest=hashlib.sha256(model_bytes).hexdigest()
             self.meta=call('modelDescribe',digest=self.digest)
             self.ready=True
-            self.backend_device='wasm'
-            self.execution_provider='WasmExecutionProvider'
+            self.backend_device=self.meta.get('provider','wasm')
+        @property
+        def execution_provider(self):
+            return 'WebGpuExecutionProvider' if self.backend_device=='webgpu' else 'WasmExecutionProvider'
         def run(self,blob,*,record=True):
             if not self.ready:
                 raise ort.OrtCtypesError('ORT session closed')
             arr=np.ascontiguousarray(blob,dtype=np.float32)
-            data=call('modelInfer',digest=self.digest,shape=list(arr.shape),data=base64.b64encode(arr.tobytes()).decode('ascii'))
-            return np.frombuffer(base64.b64decode(data['data']),dtype=np.float32).reshape(data['shape']).copy()
+            data=call('modelInfer',digest=self.digest,shape=list(arr.shape),binary=arr)
+            self.backend_device=data.get('provider',self.backend_device)
+            return receive_array(data['shape'], np.float32)
         def close(self):
             self.ready=False
     def create(model_bytes,*,model_id='unattributed',**kwargs):
@@ -187,7 +190,7 @@ def install_executors():
             if not isinstance(fn.__self__,BeachDetectorAI) or fn.__name__!='detect':
                 raise TypeError('This pure visual platform worker only accepts original detector method')
             arr=np.ascontiguousarray(frame)
-            f=WorkerFuture(call('computeSubmit',shape=list(arr.shape),dtype=str(arr.dtype),data=base64.b64encode(arr.tobytes()).decode('ascii'),confidence=confidence))
+            f=WorkerFuture(call('computeSubmit',shape=list(arr.shape),dtype=str(arr.dtype),binary=arr,confidence=confidence))
             self.futures.append(f)
             return f
         def shutdown(self,wait=True,*,cancel_futures=False):
@@ -228,7 +231,9 @@ def compute_detection(payload):
     import json
     from maapetit.agent.beachcombing_ai import get_beach_detector
     p=json.loads(payload)
-    arr=np.frombuffer(base64.b64decode(p['data']),dtype=np.dtype(p['dtype'])).reshape(p['shape'])
+    if p['dtype'] != 'uint8':
+        raise ValueError('Visual worker expects uint8 pixels')
+    arr=receive_array(p['shape'], np.uint8)
     detector=get_beach_detector()
     if detector is None:
         raise RuntimeError('Original detector unavailable')

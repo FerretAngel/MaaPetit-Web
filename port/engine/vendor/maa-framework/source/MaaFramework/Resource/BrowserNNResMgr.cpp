@@ -17,12 +17,13 @@ namespace
 {
 // Int32 offsets agreed with browser bridge. Shared Wasm memory is owned by engine.
 // Main/JS claims request using Atomics, writes actual raw ORT output and notifies.
-// All backing buffers are static; worker never retains a dangling C++ pointer.
+// The session keeps its model immutable and alive for each synchronous request.
+// Metadata binds its address to a worker model. No native pointer leaves the bridge.
 enum { State, Serial, Op, ModelPtr, ModelLen, InputPtr, InputCount, InputRank,
        InputD0, InputD1, InputD2, InputD3, OutputPtr, OutputCap, OutputCount,
        OutputRank, OutputD0, OutputD1, OutputD2, OutputD3, ErrorPtr, ErrorCap, ErrorLen, Size };
 alignas(64) int32_t mailbox[Size]{};
-std::array<uint8_t,32*1024*1024> model_storage;
+constexpr size_t kMaxModelBytes = 32 * 1024 * 1024;
 std::array<float,3*1280*1280> input_storage;
 std::array<float,24*1024*1024> output_storage; // Capacity for one wide OCR sample; batch scheduling is independent.
 std::array<char,512> error_storage;
@@ -47,7 +48,7 @@ std::optional<Reply> request(int opcode, const std::vector<uint8_t>& model, cons
         LogError << "Browser inference must run on a MaaFramework pthread, not UI main";
         return std::nullopt;
     }
-    if (model.empty() || model.size() > model_storage.size() || input.size() > input_storage.size()) {
+    if (model.empty() || model.size() > kMaxModelBytes || input.size() > input_storage.size()) {
         LogError << "Browser inference buffer capacity exceeded";
         return std::nullopt;
     }
@@ -57,11 +58,10 @@ std::optional<Reply> request(int opcode, const std::vector<uint8_t>& model, cons
         LogError << "Browser inference mailbox not idle";
         return std::nullopt;
     }
-    std::copy(model.begin(),model.end(),model_storage.begin());
     std::copy(input.begin(),input.end(),input_storage.begin());
     mailbox[Serial]=static_cast<int32_t>(++request_serial);
     mailbox[Op]=opcode;
-    mailbox[ModelPtr]=ptr(model_storage.data());
+    mailbox[ModelPtr]=ptr(model.data());
     mailbox[ModelLen]=static_cast<int32_t>(model.size());
     mailbox[InputPtr]=ptr(input_storage.data());
     mailbox[InputCount]=static_cast<int32_t>(input.size());

@@ -53,6 +53,8 @@ export function browserHttp({ root, assets, runtimeError }) {
     res.setHeader("Cross-Origin-Opener-Policy", "same-origin");
     res.setHeader("Cross-Origin-Embedder-Policy", "require-corp");
     res.setHeader("X-Content-Type-Options", "nosniff");
+    // 预览与开发共用回环端口，提醒上一版生产 Worker 放行热更新。
+    if (assets) res.setHeader("X-MaaPetit-Development", "1");
     let pathname;
     try {
       pathname = decodeURIComponent(

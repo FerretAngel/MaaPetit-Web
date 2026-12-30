@@ -3,6 +3,19 @@ import chromeBundle from './chrome/zh-TW';
 
 export default {
   pages: {
+    gpu: 'GPU 推論加速（WebGPU）',
+    gpuHint: '下次啟動任務時生效。關閉或 WebGPU 無法使用時，改用 CPU 推論並自動選擇執行緒數。',
+    cpu: 'CPU（WASM，{{threads}} 個執行緒）',
+    softwareGpu: 'WebGPU（軟體配接器）',
+    lastBackend: '最近的推論後端：{{device}}',
+    pendingBackend: '首次模型推論後顯示實際後端',
+    gpuReason: {
+      unavailable: '瀏覽器或裝置不支援 WebGPU',
+      'software-adapter': '僅偵測到軟體配接器',
+      initialization: 'WebGPU 初始化失敗',
+      'unsupported-model': '此模型無法使用 WebGPU',
+      execution: 'WebGPU 執行失敗',
+    },
     isolationFailure: '網頁需要跨來源隔離才能執行任務。請使用新版 Chrome 透過 HTTPS 開啟，允許網站儲存與 Service Worker 後重試。',
     notificationsUnavailable: '靜態網站不支援 QQ 綁定和推播。需要通知時，請啟動本機網頁服務。',
     storageHint: '同一網域下的其他專案可能存取已儲存的憑證。建議不要在共用網域儲存密碼。',

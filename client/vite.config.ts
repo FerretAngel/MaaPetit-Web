@@ -185,22 +185,6 @@ export default defineConfig(async ({ command, mode }) => {
   // Load local HTTP routes only for browser dev/preview, keeping the desktop build independent.
   const local = { host: "127.0.0.1", port: 18856, strictPort: true };
   const browserPlugins = [...plugins];
-  if (pagesBase) {
-    browserPlugins.unshift({
-      name: "pages-isolation",
-      /**
-       * 仅将隔离脚本发布到当前静态站点，保持脚本与 HTML 同一作用域。
-       * @returns {void}
-       */
-      generateBundle() {
-        this.emitFile({
-          type: "asset",
-          fileName: "pages-isolation.js",
-          source: readFileSync(new URL("../port/pages-isolation.js", import.meta.url)),
-        });
-      },
-    });
-  }
   if (command === "serve") {
     const { browserPlugin } = await import(new URL("../port/browser-http.mjs", import.meta.url).href);
     browserPlugins.unshift(browserPlugin);

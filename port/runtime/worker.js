@@ -1,38 +1,84 @@
-/* Classic dedicated Pyodide worker. Only platform RPC; original Python unchanged. */
-let py, dispatch;
+/** Classic dedicated Pyodide worker. JSON carries metadata only. */
+let py,dispatch,incoming;
 const decoder=new TextDecoder();
-function decode(shared,status){
- const length=Atomics.load(status,1);
- if(length<0||length>shared.byteLength-8)throw Error('Invalid RPC length');
- return decoder.decode(Uint8Array.from(new Uint8Array(shared,8,length)));
-}
-function invoke(id,payload){
- try{postMessage({type:'result',id,result:JSON.parse(dispatch(JSON.stringify(payload)))});}
- catch(error){postMessage({type:'error',id,error:String(error)});}
-}
 const mailboxPool=[];
-let rpcDepth=0;
-const largeResponse=new Set(['capture','recognition','recognitionDirect','runTask','runAction','actionDirect','modelInfer','computePoll']);
-function rpc(json){
- const payload=JSON.parse(json),depth=rpcDepth++;
- // Reuse per-depth mailboxes. Nested Maa callbacks get a separate buffer;
- // normal small connection/stop checks do not allocate image-sized memory.
- const size=(largeResponse.has(payload.op)?48:4)*1024*1024+8;
- const slot=mailboxPool[depth]??={};
- const key=size>4*1024*1024+8?'large':'small';
- const shared=slot[key]??=new SharedArrayBuffer(size),status=new Int32Array(shared,0,2);
- Atomics.store(status,0,0);Atomics.store(status,1,0);
+let rpcDepth=0,allocated=0;
+const largeResponse=new Set(['capture','recognition','recognitionDirect','runTask','runAction','actionDirect','modelInfer','computePoll','computeSubmit']);
+
+/**
+ * Copy incoming bytes directly into a Python-owned NumPy array. Python may
+ * retain previous images and model outputs after this mailbox is reused.
+ * @param {object} target Pyodide buffer proxy of the contiguous destination.
+ * @returns {void}
+ */
+function copyBinary(target){
+ const source=incoming;
+ incoming=undefined;
+ const view=target.getBuffer('u8');
+ try{
+  if(!source||source.byteLength!==view.data.byteLength)throw RangeError('Invalid binary RPC response size');
+  view.data.set(source);
+ }finally{view.release();}
+}
+
+/** Dispatch an original callback with its optional image outside JSON. */
+function invoke(id,payload,image){
+ try{
+  incoming=image;
+  postMessage({type:'result',id,result:JSON.parse(dispatch(JSON.stringify(payload)))});
+ }catch(error){postMessage({type:'error',id,error:String(error)});}
+ finally{incoming=undefined;}
+}
+
+/**
+ * Use one bounded shared mailbox per active depth, reusing the same storage
+ * for request and response. Python waits, the UI and ORT workers never block.
+ * @param {string} json Operation metadata serialized by the Python adapter.
+ * @param {object} [binary] A contiguous Python buffer borrowed during upload.
+ * @returns {string} Response metadata for the Python caller.
+ */
+function rpc(json,binary){
+ const payload=JSON.parse(json);
+ const depth=rpcDepth;
+ if(depth>=16)throw RangeError('RPC nesting limit exceeded');
+ const size=(largeResponse.has(payload.op)?48:4)*1024*1024+16;
+ let shared=mailboxPool[depth];
+ if(!shared||shared.byteLength<size){
+  const next=allocated+size-(shared?.byteLength??0);
+  if(next>160*1024*1024+16*16)throw RangeError('RPC mailbox memory limit exceeded');
+  shared=mailboxPool[depth]=new SharedArrayBuffer(size);
+  allocated=next;
+ }
+ const status=new Int32Array(shared,0,4);
+ status.fill(0);
+ if(binary){
+  const view=binary.getBuffer('u8');
+  try{
+   const n=view.data.byteLength;
+   if(n>size-16)throw RangeError('RPC request exceeds allocated mailbox');
+   if(payload.op==='modelInfer'&&n%4!==0)throw RangeError('Unaligned tensor input');
+   const data=new Uint8Array(shared,16,n);
+   data.set(view.data);
+   payload.data=payload.op==='modelInfer'?new Float32Array(shared,16,n/4):data;
+  }finally{view.release();}
+ }
+ rpcDepth++;
  try{
   postMessage({type:'rpc',payload,shared});
   for(;;){
    Atomics.wait(status,0,0);
-   const state=Atomics.load(status,0),result=decode(shared,status);
+   const state=Atomics.load(status,0),length=Atomics.load(status,1),n=Atomics.load(status,2);
+   if(length<0||n<0||length+n>size-16)throw Error('Invalid RPC length');
+   // Chrome TextDecoder accepts ordinary views only. Copy the small JSON header.
+   const result=decoder.decode(new Uint8Array(shared,16,length).slice());
+   const bytes=n?new Uint8Array(shared,16+length,n):undefined;
    if(state===3){
-    const request=JSON.parse(result);Atomics.store(status,0,0);
-    invoke(request.id,request.payload);
+    const request=JSON.parse(result);
+    Atomics.store(status,0,0);
+    invoke(request.id,request.payload,bytes);
     continue;
    }
-   if(state===1)return result;
+   if(state===1){incoming=bytes;return result;}
    throw Error(result);
   }
  }finally{rpcDepth--;}
@@ -53,13 +99,19 @@ globalThis.onmessage=async({data})=>{
    }
    py.runPython("import sys,os; sys.path[:0]=['/app/adapter','/app/src']; os.chdir('/app'); import runtime_adapter");
    py.globals.set('host_rpc',rpc);
-   const registry=JSON.parse(py.runPython('runtime_adapter.install(host_rpc)'));
+   py.globals.set('host_copy',copyBinary);
+   const registry=JSON.parse(py.runPython('runtime_adapter.install(host_rpc,host_copy)'));
    dispatch=py.runPython('runtime_adapter.dispatch');
    postMessage({type:'ready',registry});
-  }else if(data.type==='dispatch')invoke(data.id,data.payload);
+  }else if(data.type==='dispatch'){
+   const {image,...payload}=data.payload;
+   invoke(data.id,image?{...payload,width:image.width,height:image.height}:payload,image?.data);
+  }
   else if(data.type==='compute'){
    let fn=py.runPython('from runtime_platform import compute_detection; compute_detection');
-   try{postMessage({type:'result',id:data.id,result:JSON.parse(fn(JSON.stringify(data.payload)))});}finally{fn.destroy();}
+   const {data:bytes,...metadata}=data.payload;
+   incoming=bytes;
+   try{postMessage({type:'result',id:data.id,result:JSON.parse(fn(JSON.stringify(metadata)))});}finally{incoming=undefined;fn.destroy();}
   }else if(data.type==='snapshot'){
    const files={};
    function list(dir,prefix=''){
