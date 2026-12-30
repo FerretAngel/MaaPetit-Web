@@ -162,45 +162,48 @@ test('input resumes only after video catches up with the recovered connection',a
   assert.equal(f.ctl.keyDown(87).ok,true);
  }finally{f.ctl.disconnect();}
 });
-test('only an explicit selection changes a supported 16:9 display mode',async()=>{
- const f=fixture(), requests=[];
- f.snap.physicalDisplay={key:'primary',width:1920,height:1200};
- f.snap.displayModes=[[1920,1080],[1280,800],[1280,720],[960,540]].map(([width,height])=>({width,height}));
- f.peer.requestResolution=(...args)=>{requests.push(args);f.snap.resolutionStatus='pending';return true;};
- await connect(f);
+test('dynamic input accepts low resolution and other aspect ratios without waiting for video settings',async()=>{
+ const f=fixture();await connect(f);
  try{
-  const modes=f.ctl.getState().displayModes;
-  assert.deepEqual(modes.map(m=>m.width),[1280,1920]);
-  assert.equal(f.ctl.requestResolution('other',modes[0]),false);
-  assert.equal(f.ctl.requestResolution('primary',f.snap.displayModes[1]),false);
-  assert.deepEqual(requests,[]);
-  assert.equal(f.ctl.requestResolution('primary',modes[0]),true);
-  assert.equal(f.ctl.getState().frameReady,false);
-  assert.equal(f.ctl.requestResolution('primary',modes[1]),false);
-  assert.deepEqual(requests,[[0,'primary',{width:1280,height:720}]]);
+  f.snap.videoStatus='pending';
+  for(const [width,height] of [[960,540],[320,180],[1920,1200],[1280,720]]){
+   Object.assign(f.snap,{width,height,sequence:f.snap.sequence+1,frameAt:Date.now()});
+   Object.assign(f.snap.video,{videoWidth:width,videoHeight:height});
+   assert.equal(f.ctl.getState().frameReady,true);
+   const frame=await f.ctl.capture({timeoutMs:300});
+   assert.deepEqual([frame.width,frame.height],[width,height]);
+   assert.equal(f.ctl.click(width-1,height-1).ok,true);
+  }
  }finally{f.ctl.disconnect();}
 });
-test('task ignores low-resolution and non-16:9 frames until raw video recovers',async()=>{
- const f=fixture();await connect(f);
- const resize=(width,height)=>{
-  Object.assign(f.snap,{width,height,sequence:f.snap.sequence+1,frameAt:Date.now()});
-  Object.assign(f.snap.video,{videoWidth:width,videoHeight:height});
- };
+test('embedded CrossDesk requests quality priority and rolls back rejected preference changes',()=>{
+ const messages=[];
+ const channel={readyState:'open',addEventListener(){}};
+ const window={CROSSDESK_CONFIG:{thinEmbedded:true},CrossDeskControl:{
+  dataChannel:channel,send(packet){messages.push(packet);return true;},
+ }};
+ const context=vm.createContext({window,document:{getElementById:()=>null,addEventListener(){}},console,setTimeout,clearTimeout});
+ for(const file of ['web_client.js','thin-bridge.js']){
+  vm.runInContext(fs.readFileSync(path.join(__dirname,'../vendor/crossdesk',file),'utf8'),context);
+ }
+ const settings=vm.runInContext('pc={};pc.crossdeskVideoSettings=new BrowserVideoSettings(pc)',context);
+ settings.bind(channel);
  try{
-  resize(960,540);
-  assert.equal(f.ctl.getState().frameReady,false);
-  const capture=f.ctl.capture({timeoutMs:1500});
-  let resumed=false;
-  const input=f.ctl.waitForInput().then(()=>{resumed=true;});
-  await new Promise(resolve=>setTimeout(resolve,120));
-  resize(1920,1200);
-  assert.equal(f.ctl.getState().frameReady,false);
-  assert.equal(f.ctl.keyDown(87).ok,false);
-  await new Promise(resolve=>setTimeout(resolve,120));
-  assert.equal(resumed,false);
-  resize(1280,720);
-  assert.equal((await capture).width,1280);
-  await input;
-  assert.equal(f.ctl.getState().frameReady,true);
- }finally{f.ctl.disconnect();}
+  settings.receive({type:3,host_info:{supports_video_settings:true}});
+  const acknowledge=accepted=>settings.receive({type:12,video_settings:{...messages.at(-1).video_settings,accepted}});
+  assert.deepEqual(JSON.parse(JSON.stringify(messages)),[{type:11,video_settings:{quality:2,frame_rate:30,preference:1,request_id:1}}]);
+  acknowledge(true);
+  for(const preference of [2,0,1]){
+   assert.equal(window.ThinCrossDeskPeer.requestVideoPreference(preference),true);
+   assert.equal(messages.at(-1).video_settings.preference,preference);
+   acknowledge(true);
+   assert.equal(settings.state.selection.preference,preference);
+  }
+  window.ThinCrossDeskPeer.requestVideoPreference(0);
+  acknowledge(false);
+  assert.equal(settings.state.selection.preference,1);
+  assert.equal(window.ThinCrossDeskPeer.requestVideoPreference(3),false);
+  settings.receive({type:3,host_info:{}});
+  assert.equal(window.ThinCrossDeskPeer.requestVideoPreference(2),false);
+ }finally{settings.close();}
 });

@@ -9,7 +9,7 @@ import { DisclosureChevron } from '@/components/ui/Disclosure';
 import { useAppStore } from '@/stores/appStore';
 import { resolveI18nText } from '@/services/contentResolver';
 import type { ConnectionPanelProps } from '@/components/connection/ConnectionPanel';
-import { remoteController, type RemoteState } from '../../../web-adapters/remote-io';
+import { remoteController, type VideoPreference } from '../../../web-adapters/remote-io';
 import { setBrowserConnection } from './host';
 import { isPages } from './mode';
 import { forgetConnection } from './connectionCredentials';
@@ -103,43 +103,6 @@ export function CrossDeskConnectionDialog() {
   );
 }
 
-/** 远端桌面模式由用户选择，实际接收的视频尺寸由发送端决定。 */
-function DisplayResolution({ remote }: { remote: RemoteState }) {
-  const { physicalDisplay: display, displayModes: modes = [], resolutionStatus } = remote;
-  const [rejected, setRejected] = useState(false);
-  const pending = resolutionStatus === 'pending';
-  const current = modes.find(mode => mode.width === display?.width && mode.height === display.height);
-  const failed = rejected || resolutionStatus === 'failed' || resolutionStatus === 'timeout';
-  const size = remote.width && remote.height ? `${remote.width} × ${remote.height}` : '等待画面';
-  return (
-    <div className="space-y-2">
-      <label className="block text-caption text-text-secondary">
-        远端桌面分辨率
-        <select className="mp-input mt-1 w-full text-text-primary" value={current?.width ?? ''}
-          disabled={!remote.networkReady || pending || !modes.length}
-          onChange={event => {
-            const mode = modes.find(item => item.width === Number(event.target.value));
-            if (display && mode) setRejected(!remoteController.requestResolution(display.key, mode));
-          }}>
-          {!current && <option value="" disabled>
-            {display ? `${display.width} × ${display.height}（当前）` : '远端未提供分辨率选项'}
-          </option>}
-          {modes.map(mode => <option key={mode.width} value={mode.width}>{mode.width} × {mode.height}</option>)}
-        </select>
-      </label>
-      <div className="flex items-center justify-between gap-2 text-caption text-text-secondary">
-        <span>接收画面</span>
-        <span className={remote.frameReady ? 'text-success' : 'text-text-secondary'}>{size}</span>
-      </div>
-      {pending && <p role="status" className="text-caption text-text-secondary">正在切换分辨率…</p>}
-      {failed && <p role="alert" className="text-caption text-error">远端未确认切换，请重试。</p>}
-      {!pending && !remote.frameReady && remote.networkReady && (
-        <p className="text-caption text-text-secondary">等待 16:9、至少 1280 × 720 的画面</p>
-      )}
-    </div>
-  );
-}
-
 /**
  * 在首次引导和连接设置中显示远程会话与原项目资源选项。
  * @param {ConnectionPanelProps} props 面板的挂载位置、展开状态和标识。
@@ -201,7 +164,24 @@ export function CrossDeskConnectionPanel({portalTarget, headless=false, forceExp
             </ol>}
             {remote.connected ? (
               <div className="space-y-2">
-                <DisplayResolution key={remote.physicalDisplay?.key} remote={remote} />
+                <label className="block text-caption text-text-secondary">
+                  视频降级策略
+                  <select className="mp-input mt-1 w-full text-text-primary"
+                    value={remote.videoPreference ?? 1}
+                    disabled={!remote.networkReady || !remote.videoStatus || ['waiting', 'unsupported', 'pending'].includes(remote.videoStatus)}
+                    onChange={event => remoteController.requestVideoPreference(Number(event.target.value) as VideoPreference)}>
+                    <option value={1}>画质优先</option>
+                    <option value={2}>均衡</option>
+                    <option value={0}>帧率优先</option>
+                  </select>
+                </label>
+                {remote.videoStatus === 'unsupported' && <p className="text-caption text-text-secondary">远端不支持调整视频策略</p>}
+                {remote.videoStatus && ['rejected', 'failed', 'timeout'].includes(remote.videoStatus) && (
+                  <p role="alert" className="text-caption text-error">远端未确认视频策略，请重试。</p>
+                )}
+                {remote.frameReady && <div className="flex justify-between gap-2 text-caption text-text-secondary">
+                  <span>接收画面</span><span className="text-success">{remote.width} × {remote.height}</span>
+                </div>}
                 <button type="button" className="mp-btn w-full" onClick={() => remoteController.disconnect()}>
                   {t('controller.disconnect')}
                 </button>

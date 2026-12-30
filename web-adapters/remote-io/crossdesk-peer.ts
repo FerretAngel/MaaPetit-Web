@@ -1,10 +1,10 @@
 /** 从站点内的 CrossDesk 客户端建立远端桌面会话。 */
-import type {ConnectOptions, DisplayMode, Packet, PeerSnapshot, RemotePeer} from './types';
+import type {ConnectOptions, VideoPreference, Packet, PeerSnapshot, RemotePeer} from './types';
 
 type Embedded = {
   start(options: Pick<ConnectOptions,'deviceId'|'password'> & {timeoutMs:number}):Promise<void>;
   stop():void; snapshot():PeerSnapshot; onBeforeChange(listener:()=>void):void;
-  requestResolution(id:number,key:string,mode:DisplayMode):boolean;
+  requestVideoPreference(preference:VideoPreference):boolean;
   send(action:Packet, channel:RTCDataChannel):boolean;
 };
 /** Opens only in response to the owner calling start with an explicitly selected desktop. */
@@ -54,6 +54,6 @@ export class CrossDeskPeer implements RemotePeer {
   stop(){ const child=this.child;this.child=null; try{child?.stop();}finally{this.frame?.remove();this.frame=null;} }
   snapshot():PeerSnapshot {return this.child?.snapshot() ?? {active:false,connected:false,networkReady:false,channel:null,peer:null,track:null,displayId:null,physicalDisplay:null,relative:null,ice:null,width:0,height:0,sequence:0,frameAt:null,video:null,audioTrack:null};}
   onBeforeChange(listener:()=>void){this.listener=listener;this.child?.onBeforeChange(listener);}
-  requestResolution(id:number,key:string,mode:DisplayMode){return this.child?.requestResolution(id,key,mode)??false;}
+  requestVideoPreference(preference:VideoPreference){return this.child?.requestVideoPreference(preference)??false;}
   send(action:Packet,channel:RTCDataChannel){return this.child?.send(action,channel)===true;}
 }

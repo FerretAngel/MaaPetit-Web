@@ -348,9 +348,8 @@ class BrowserIceDiagnostics {
   }
 }
 
-const DEFAULT_VIDEO_SETTINGS = Object.freeze({ quality: 2, frame_rate: 30 });
-// The wire protocol still requires a preference. Balanced selects automatic adaptation.
-const AUTO_VIDEO_PREFERENCE = 2;
+// CrossDesk wire preference: 0 maintains frame rate, 1 maintains resolution, 2 balances both.
+const DEFAULT_VIDEO_SETTINGS = Object.freeze({ quality: 2, frame_rate: 30, preference: CONFIG.thinEmbedded ? 1 : 2 });
 const STANDARD_FRAME_RATES = Object.freeze([30, 60]);
 const HIGH_REFRESH_FRAME_RATES = Object.freeze([...STANDARD_FRAME_RATES, 120, 144]);
 class BrowserVideoSettings {
@@ -391,19 +390,20 @@ class BrowserVideoSettings {
     if (!this.current() || !this.state.supported || this.channel.readyState !== "open" || !values ||
         !Number.isInteger(values.quality) || values.quality < 0 || values.quality > 2 ||
         !this.state.frameRates.includes(values.frame_rate)) return false;
+    const { quality, frame_rate, preference = this.state.selection.preference } = values;
+    if (![0, 1, 2].includes(preference)) return false;
     this.attempted = true;
     this.requestId = (this.requestId + 1) >>> 0;
-    const { quality, frame_rate } = values;
-    const requested = { quality, frame_rate, request_id: this.requestId };
+    const requested = { quality, frame_rate, preference, request_id: this.requestId };
     this.state.requested = requested;
-    this.state.selection = { quality, frame_rate };
+    this.state.selection = { quality, frame_rate, preference };
     this.state.status = "pending";
     this.clearTimer();
     this.requests.set(requested.request_id, requested);
     // Bound history while still accepting delayed acknowledgements of superseded requests.
     if (this.requests.size > 64) this.requests.delete(this.requests.keys().next().value);
     // Preserve the reliable input epoch barrier used by the native protocol.
-    if (!control.send({ type: 11, video_settings: { ...requested, preference: AUTO_VIDEO_PREFERENCE } })) {
+    if (!control.send({ type: 11, video_settings: requested })) {
       this.requests.delete(requested.request_id);
       this.rollback("failed");
       return false;
@@ -424,8 +424,8 @@ class BrowserVideoSettings {
 
   rollback(status) {
     this.state.status = status;
-    const { quality, frame_rate } = this.state.applied || DEFAULT_VIDEO_SETTINGS;
-    this.state.selection = { quality, frame_rate };
+    const { quality, frame_rate, preference } = this.state.applied || DEFAULT_VIDEO_SETTINGS;
+    this.state.selection = { quality, frame_rate, preference };
     this.notify();
   }
 
@@ -455,7 +455,7 @@ class BrowserVideoSettings {
     } else if (message?.type === 12 && this.state.supported) {
       const settings = message.video_settings;
       const requested = this.requests.get(settings?.request_id);
-      // Older hosts may echo any valid legacy preference. Only match the two user settings.
+      // Older hosts may echo any valid legacy preference. Use the acknowledged policy.
       if (!requested || typeof settings.accepted !== "boolean" ||
           !Number.isInteger(settings.preference) || settings.preference < 0 || settings.preference > 2 ||
           settings.quality !== requested.quality || settings.frame_rate !== requested.frame_rate) return;
@@ -463,7 +463,7 @@ class BrowserVideoSettings {
       // Signed subtraction matches the native UInt32 sequence wrap rules.
       if (settings.accepted && (!this.state.applied ||
           ((settings.request_id - this.state.applied.request_id) | 0) >= 0)) {
-        this.state.applied = { ...requested, accepted: true };
+        this.state.applied = { ...requested, preference: settings.preference, accepted: true };
       }
       if (settings.request_id === this.requestId) {
         this.clearTimer();

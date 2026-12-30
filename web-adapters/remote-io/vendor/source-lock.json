@@ -149,12 +149,12 @@
     },
     "web_client.js": {
       "upstreamSha256": "77c3172634963b1a6baf62606ca49c50287e0d989db0e477d4cb1ac6e0dcdc37",
-      "vendoredSha256": "260395fd2edc24cee21536c0d21c8f4d26c79365c440bcf74f98e97b13ae238e"
+      "vendoredSha256": "190049ef6284f15123beec6f997f1ab49a73ea96beee0c2dec0432a09ab53b03"
     }
   },
   "localAdditions": {
     "thin-config.js": "4c5b16b78d0fb2aa3874f6e6e7c8d745149f19a3219419e99184efa5d499f60d",
-    "thin-bridge.js": "5e8420b44092de0d19720ada768ebb401344d141e5908baca7dd022626fd2729",
+    "thin-bridge.js": "bac89f7b4efe6cff093425c593468a458ec2c37141529f3efffb8977a953d85a",
     "GPL-3.0.txt": "3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986",
     "vendor/webrtc-adapter-LICENSE.md": "00a46c6cfc219593b97586398b477e188391556e70487225d3ff9d60ccda6dce"
   }

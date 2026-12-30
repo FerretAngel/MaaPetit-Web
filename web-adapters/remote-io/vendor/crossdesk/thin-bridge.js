@@ -43,8 +43,8 @@
       channel: channel?.readyState === 'open' ? channel : null,
       peer: pc,
       displayId, physicalDisplay: mode ? {key:mode.display_key,width:mode.width,height:mode.height} : null,
-      displayModes: mode?.modes,
-      resolutionStatus: pc?.crossdeskDisplayResolutions?.state.status,
+      videoPreference: pc?.crossdeskVideoSettings?.state.selection.preference,
+      videoStatus: pc?.crossdeskVideoSettings?.state.status,
       track: current,
       relative: control.supportsRelativeMouse,
       ice, connected, networkReady: connected && (ice === 'connected' || ice === 'completed'),
@@ -96,9 +96,9 @@
   window.ThinCrossDeskPeer = {
     start, stop, snapshot,
     onBeforeChange(listener) { beforeChange = listener; },
-    requestResolution(id, key, mode) {
-      if (!pc?.crossdeskDisplayResolutions) return false;
-      return window.CrossDeskSession.requestDisplayResolution(pc.crossdeskDisplayResolutions, id, key, mode);
+    requestVideoPreference(preference) {
+      const settings = pc?.crossdeskVideoSettings;
+      return settings?.request({ ...settings.state.selection, preference }) ?? false;
     },
     send(action, channel) { return control.dataChannel === channel && channel?.readyState === 'open' && control.send(action) === true; }
   };
