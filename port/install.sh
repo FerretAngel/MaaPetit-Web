@@ -10,14 +10,25 @@ tools="$native/toolchain/utilenv"
 headers="$native/framework-wasm/headers"
 deps="$native/stage2-framework-engine/deps"
 
-if ! command -v uv >/dev/null; then
-  python3 -m pip install --target .local/tools uv==0.14.0
+# 按需准备本地项目环境或原生编译工具使用的 uv。
+ensure_uv() {
+  if ! command -v uv >/dev/null; then
+    python3 -m pip install --target .local/tools uv==0.14.0
+  fi
+}
+
+# Linux 浏览器 CI 的构建脚本只用 Python 标准库，视觉测试在 Pyodide 内运行。
+# Windows 的独立 Python 作业和本地安装仍使用完整的项目依赖。
+if [[ "${CI:-}" == true && "$(uname -s)" == Linux ]]; then
+  echo "Linux browser CI: skipping host Python project environment"
+else
+  ensure_uv
+  uv sync --frozen
 fi
-uv sync --frozen
 pnpm --dir client install --frozen-lockfile
 npm ci --prefix port
 npm ci --prefix port/engine
-mkdir -p .local/pyodide "$deps" "$headers"
+mkdir -p .local/pyodide
 while read -r sha name; do
   if [[ ! -f .local/pyodide/$name ]]; then
     curl -fsSL --retry 3 "https://cdn.jsdelivr.net/pyodide/v0.26.4/full/$name" -o ".local/pyodide/$name.part"
@@ -31,10 +42,13 @@ done < port/runtime/pyodide.sha256
 if [[ "${1:-}" == "--reuse-engine" ]]; then
   test -s port/engine/wasm/engine.js
   test -s port/engine/wasm/engine.wasm
+  echo "Reusing compiled engine; skipping native tools, headers and OpenCV"
   exit 0
 fi
 
+mkdir -p "$deps" "$headers"
 if [[ ! -x "$tools/bin/ninja" || ! -x "$tools/cmake/data/bin/cmake" ]]; then
+  ensure_uv
   uv pip install --target "$tools" cmake==4.5.2 ninja==1.13.2
 fi
 if [[ ! -f "$sdk/.emscripten" ]]; then

@@ -1,8 +1,30 @@
 # 测试、CI 与发布
 
-> **MaaPetit-Web** 的[使用教程](../../../README.md#快速开始)与[构建和部署指南](../../../port/README.md)单独维护。下文保留上游桌面版资料。 本仓库的 [Web CI 与 Pages 工作流](../../../.github/workflows/)会在推送到 `main` 后自动构建、测试和部署。[上游工作流](../../../.github/upstream-workflows/)仅供参考。
+## MaaPetit-Web 持续集成
 
-提交前先运行清单校验，再按改动范围运行对应测试。面向 `main` 的 PR 会运行 CI，发版需单独触发。
+[Web CI](../../../.github/workflows/ci.yml) 检查面向 `main` 的拉取请求。[Deploy Pages](../../../.github/workflows/deploy-pages.yml) 在推送到 `main` 时复用这些检查。两者都先校验项目清单，再按[改动路径](../../../.github/scripts/ci-plan.py)选择作业。同一次改动命中多项时合并检查范围。
+
+| 改动示例 | 清单校验之外的检查 | 推送后发布 |
+| --- | --- | --- |
+| 前端界面 | TypeScript、Vitest、网页构建和 Chrome 验收 | 是 |
+| 浏览器宿主或远程输入适配器 | 前端、浏览器引擎与适配器测试、网页构建和 Chrome 验收 | 是 |
+| 引擎与运行时实现 | 浏览器引擎与适配器测试、网页构建和 Chrome 验收 | 是 |
+| 根目录双语 README | 文档检查、网页构建和 Chrome 验收，README 随网页分发 | 是 |
+| 手册或 MCP 引导文档 | 文档与 MCP 检查 | 否 |
+| 前端测试或 Python 测试 | 对应的测试作业 | 否 |
+| Python 源码、任务、资源、工作流或未知路径 | 全部检查 | 是 |
+
+拉取请求将合并结果与目标分支的基线提交比对。推送多个提交时，如果浅克隆中没有推送前的版本，工作流会校验该提交的 SHA 格式，再按需抓取对应提交。无法取得基线，或上次成功运行与本次推送起点不一致时，工作流会执行全部检查。
+
+部署前会再次确认提交仍是 `main` 最新版本。部署后核对线上文件清单摘要、跨源隔离和 CrossDesk 客户端。失败或取消的检查不能用于发布。
+
+[Full Test](../../../.github/workflows/full-test.yml) 每天计划于 UTC 20:17（北京时间次日 04:17）运行全部检查。也可在 Actions 手动运行，勾选 `web_only` 可只验证项目清单、前端和浏览器。Full Test 不会部署。需要手动发布时请选择 Deploy Pages 和 `main`。
+
+本地运行 `uv run --frozen pytest tests/test_web_ci.py` 可验证改动分类与 WASM 缓存范围。另见[网页版使用教程](../../../README.md#快速开始)和[构建与部署指南](../../../port/README.md)。
+
+## 上游桌面版参考
+
+下文保留上游桌面版的测试与发版说明，对应的[上游工作流](../../../.github/upstream-workflows/)已归档。
 
 ## 测试范围与用例组织
 

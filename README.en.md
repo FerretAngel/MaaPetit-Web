@@ -10,7 +10,7 @@
 
 MaaPetit-Web is an independently maintained browser port of [architect9331/MaaPetit](https://github.com/architect9331/MaaPetit). Browse collections, plan crops and look up recipes from the web app. For automation, the browser runs image recognition and task logic while **CrossDesk runs on the gaming PC**. You can use these features without installing the MaaPetit desktop client or running a MaaPetit backend.
 
-> The web address becomes available after the first successful [Pages deployment](https://github.com/FerretAngel/MaaPetit-Web/actions/workflows/deploy-pages.yml). You can also [run the app locally](#development-and-deployment).
+> See [recent Pages deployments](https://github.com/FerretAngel/MaaPetit-Web/actions/workflows/deploy-pages.yml) or [run the app locally](#development-and-deployment).
 
 ![Daily task settings in the web app, shown in Chinese](docs/images/web-overview.png)
 
@@ -74,7 +74,7 @@ npm --prefix port start
 
 Open [the local app](http://127.0.0.1:18856/). For UI development, run `pnpm --dir client install --frozen-lockfile` followed by `pnpm --dir client dev`. Without the compiled engine this only previews the interface.
 
-- **GitHub Pages** — In Settings → Pages → Source, select [GitHub Actions](https://docs.github.com/en/pages/getting-started-with-github-pages/configuring-a-publishing-source-for-your-github-pages-site). Pull requests to `main` run checks. A push to `main` builds, tests and deploys the app. To deploy manually, run **Deploy Pages** on `main` under Actions.
+- **GitHub Pages** — In Settings → Pages → Source, select [GitHub Actions](https://docs.github.com/en/pages/getting-started-with-github-pages/configuring-a-publishing-source-for-your-github-pages-site). Pull requests and pushes to `main` run checks based on the changed files. Pushes affecting the site deploy after the checks pass. In Actions, run **Deploy Pages** on `main` to publish manually or **Full Test** to check the code without publishing. [See the checks and deployment rules](docs/en-us/develop/testing-and-ci.md).
 - **Self-hosting** — After installation, run `MAAPETIT_PAGES_BASE=/ npm --prefix port run build` for the domain root, or set the base to the published subdirectory including both slashes. Serve the contents of the generated **client/dist-browser/** folder over HTTPS at that path. See the [Nginx / 1Panel configuration and verification commands](port/README.md) for isolation headers and MIME types.
 
 ## Troubleshooting

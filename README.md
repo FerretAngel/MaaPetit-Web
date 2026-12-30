@@ -10,7 +10,7 @@
 
 MaaPetit-Web 是基于 [architect9331/MaaPetit](https://github.com/architect9331/MaaPetit) 独立维护的浏览器移植版。查图鉴、规划种植和搭配食谱，打开网页即可使用。运行自动化任务时，浏览器负责识别画面和执行任务，**游戏电脑需要运行 CrossDesk**。无需安装 MaaPetit 桌面客户端或另起 MaaPetit 后端。
 
-> 在线入口在首次 [Pages 部署](https://github.com/FerretAngel/MaaPetit-Web/actions/workflows/deploy-pages.yml) 成功后生效。若尚未发布，可先[在本地运行](#本地开发与部署)。
+> 可查看[最近的发布记录](https://github.com/FerretAngel/MaaPetit-Web/actions/workflows/deploy-pages.yml)，或[在本地运行](#本地开发与部署)。
 
 ![网页版日常领奖自动流与任务选项](docs/images/web-overview.png)
 
@@ -74,7 +74,7 @@ npm --prefix port start
 
 访问 [本地网页版](http://127.0.0.1:18856/)。只调试界面可先运行 `pnpm --dir client install --frozen-lockfile` 和 `pnpm --dir client dev`。缺少引擎时只能预览。
 
-- **GitHub Pages**　在仓库 Settings → Pages → Source 选择 [GitHub Actions](https://docs.github.com/en/pages/getting-started-with-github-pages/configuring-a-publishing-source-for-your-github-pages-site)。面向 `main` 的 PR 运行检查，推送到 `main` 后构建、测试并发布。也可从 Actions 手动运行 Deploy Pages。
+- **GitHub Pages**　在仓库 Settings → Pages → Source 选择 [GitHub Actions](https://docs.github.com/en/pages/getting-started-with-github-pages/configuring-a-publishing-source-for-your-github-pages-site)。面向 `main` 的 PR 和推送按改动范围运行检查。影响网页的改动通过检查后自动发布到 Pages。需要手动发布时，在 Actions 运行 **Deploy Pages**。只想验证代码时，运行 **Full Test**。[查看检查范围与发布条件](docs/zh-cn/develop/testing-and-ci.md)
 - **Nginx / 1Panel**　使用 HTTPS 托管构建目录，按[部署指南](port/README.md)配置子路径、跨源隔离和 WASM 类型。
 
 ## 常见问题

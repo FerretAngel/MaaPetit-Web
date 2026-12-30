@@ -1,7 +1,7 @@
 """Build genuine C++ MaaFramework engine with project-local Emscripten/OpenCV/Boost.
 Paths are passed through environment to permit CI and deterministic local reuse.
 """
-import os, pathlib, subprocess, shlex
+import os, pathlib, subprocess, shlex, shutil
 P=pathlib.Path
 base=P(__file__).resolve().parents[1]
 M=base/"vendor/maa-framework"
@@ -31,7 +31,15 @@ files += fd_files
 d=base/"build";d.mkdir(exist_ok=True)
 os.chdir(d)
 objs=[]
-f=[f'rule cxx\n  command = {shlex.quote(str(em))} '+shlex.join(flags)+' -MMD -MF $out.d -c $in -o $out\n  depfile = $out.d\n  deps = gcc\n  description = CXX $in']
+# Cache individual clang compilations only. Emscripten still generates flags
+# and links the complete program, including changed OpenCV archives.
+compile_flags = flags
+if os.environ.get("MAAPETIT_CCACHE") == "1":
+    if shutil.which("ccache"):
+        compile_flags = ["--compiler-wrapper", "ccache", *flags]
+    else:
+        print("ccache unavailable; compiling directly", flush=True)
+f=[f'rule cxx\n  command = {shlex.quote(str(em))} '+shlex.join(compile_flags)+' -MMD -MF $out.d -c $in -o $out\n  depfile = $out.d\n  deps = gcc\n  description = CXX $in']
 for p in files:
  o=P("obj")/(str(p.relative_to(base)).replace('/','_')+'.o')
  o.parent.mkdir(exist_ok=True); objs.append(str(o))

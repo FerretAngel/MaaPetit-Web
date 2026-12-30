@@ -1,8 +1,30 @@
 # Testing, CI & Release
 
-> **MaaPetit-Web** has its own [quick start](../../../README.en.md#quick-start) and [deployment guide](../../../README.en.md#development-and-deployment). The following material covers the upstream desktop project. [Web CI and Pages](../../../.github/workflows/) build, test and deploy this port on pushes to `main`. The [upstream workflows](../../../.github/upstream-workflows/) are archived for reference.
+## MaaPetit-Web continuous integration
 
-CI selects checks by changed paths. Release packaging starts separately via `workflow_dispatch` on `main` or `release/*`.
+[Web CI](../../../.github/workflows/ci.yml) checks pull requests targeting `main`. [Deploy Pages](../../../.github/workflows/deploy-pages.yml) reuses the checks for pushes to `main`. Both validate the project manifests first and select jobs based on [changed paths](../../../.github/scripts/ci-plan.py). A change spanning multiple areas runs the combined set of checks.
+
+| Example change | Checks after manifest validation | Deploy on push |
+| --- | --- | --- |
+| Frontend UI | TypeScript, Vitest, web build and Chrome checks | Yes |
+| Browser host or remote input adapter | Frontend, engine and adapter tests, web build and Chrome checks | Yes |
+| Engine or runtime implementation | Engine and adapter tests, web build and Chrome checks | Yes |
+| Either root README | Documentation, web build and Chrome checks because both files ship with the app | Yes |
+| Manuals or MCP guides | Documentation and MCP tests | No |
+| Frontend or Python tests | The corresponding test job | No |
+| Python source, tasks, resources, workflows or unknown paths | All checks | Yes |
+
+For pull requests, the workflow compares the merge result with the target branch’s base commit. If the shallow checkout lacks the starting revision of a multi-commit push, it validates the SHA format and fetches that commit. The workflow runs all checks if the base remains unavailable or if the previous successful run does not match the starting revision.
+
+Deployment requires successful checks and verifies that the commit is still the tip of `main`. After publishing, the workflow checks the live manifest digest, cross-origin isolation and CrossDesk client.
+
+[Full Test](../../../.github/workflows/full-test.yml) is scheduled daily at 20:17 UTC. You can also run it manually in Actions and select `web_only` to check just the project manifests, frontend and browser. Full Test never deploys. To publish manually, run Deploy Pages on `main`.
+
+Run `uv run --frozen pytest tests/test_web_ci.py` locally to check path selection and WASM cache inputs. See the [web quick start](../../../README.en.md#quick-start) and [build and deployment guide](../../../port/README.md).
+
+## Upstream desktop reference
+
+The following sections describe desktop testing and releases. The [upstream workflows](../../../.github/upstream-workflows/) are archived for reference.
 
 ## Test Scope and Organization
 

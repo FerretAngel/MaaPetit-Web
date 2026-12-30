@@ -35,10 +35,16 @@ npm --prefix port start
 
 1. 在仓库 **Settings → Pages → Build and deployment → Source** 选择 [GitHub Actions](https://docs.github.com/en/pages/getting-started-with-github-pages/configuring-a-publishing-source-for-your-github-pages-site)。如仓库尚未启用 Actions，先在 Actions 页启用。
 2. 检查发布路径。默认项目站点为 `https://ferretangel.github.io/MaaPetit-Web/`，无需配置变量。若绑定独立域名并部署在根路径，在 **Settings → Secrets and variables → Actions → Variables** 新增仓库变量 `MAAPETIT_PAGES_BASE`，将值设为 `/`。
-3. 推送到 `main` 后，Deploy Pages 会复用 Web CI 进行构建和测试，通过后上传静态产物并部署。已有代码也可从 **Actions → Deploy Pages → Run workflow** 选择 `main` 手动触发。面向 `main` 的拉取请求只做检查。
+3. 推送到 `main` 后，Deploy Pages 会根据改动选择检查。影响发布文件的改动通过检查且仍是 `main` 最新提交时才会部署。需要重新发布已有代码时，从 **Actions → Deploy Pages → Run workflow** 选择 `main`。面向 `main` 的拉取请求只做检查。
 4. 从工作流的部署记录打开站点，确认首次打开后跨源隔离就绪、连接表单可用，并检查关于页对应的源码版本。工作流中的线上检查不连接真实设备。请勿把游戏账号、CrossDesk 密码或个人配置放进仓库或部署变量。
 
 现行工作流位于 [`.github/workflows/`](../.github/workflows/)。[上游工作流存档](../.github/upstream-workflows/) 供对照，桌面打包与镜像发布由原项目维护。
+
+## 检查范围与编译缓存
+
+- 打开 Actions 中的 **CI plan** 摘要查看本次选择的检查，**CI timings** 列出已完成作业和步骤的用时。只需验证时可手动运行 **Full Test**。默认全检，勾选 `web_only` 可只跑项目清单、前端和浏览器相关检查，两种模式都不部署。详见[路径规则](../docs/zh-cn/develop/testing-and-ci.md)。
+- 命中对应版本的 `engine.js` 和 `engine.wasm` 时，CI 通过 `bash port/install.sh --reuse-engine` 跳过原生工具链准备与编译。更改运行时 JavaScript 会重新打包，单独修改这些文件不影响 WASM 缓存键。更改 C++ 源码、平台头文件、第三方源码、引擎构建脚本或安装脚本会更新缓存键。未命中时仍可复用匹配的 OpenCV 依赖及 ccache 编译结果。
+- 本地可用 `python3 .github/scripts/ci-plan.py --paths client/src/main.tsx` 查看单个或多个仓库相对路径会选择哪些检查。`deploy` 表示改动影响网页发布，PR 和 Full Test 不会因此发布。
 
 ## 本地验证静态部署
 
@@ -97,7 +103,7 @@ location ~ \.wasm$ {
 
 ```bash
 uv run --no-project python scripts/release.py check
-uv run --frozen pytest tests/test_docs_and_mcp.py -v
+uv run --frozen pytest tests/test_web_ci.py tests/test_docs_and_mcp.py -v
 uv run --frozen ty check src scripts build
 pnpm --dir client run build
 pnpm --dir client test
@@ -105,5 +111,7 @@ npm --prefix port test
 # 另一个终端启动本机版服务后执行
 npm --prefix port run test:browser
 ```
+
+本机 `npm --prefix port test` 默认串行执行。在内存充足的环境中可用 `MAAPETIT_TEST_JOBS=2 npm --prefix port test` 并行运行引擎适配与运行时两组测试。
 
 浏览器测试使用临时 Chrome 上下文、本机 WebRTC 和仓库测试素材。QQ 测试使用模拟接口。实际设备连接、游戏任务和向真实账号推送消息需单独验证。运行全量 Python 测试可用 `uv run --frozen pytest -v`，其中包含 Windows DirectML 专用用例。

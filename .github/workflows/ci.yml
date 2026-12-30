@@ -4,7 +4,17 @@ on:
   pull_request:
     branches: [main]
   workflow_call:
+    inputs:
+      publish:
+        type: boolean
+        default: false
+      web_only:
+        type: boolean
+        default: false
     outputs:
+      deploy:
+        description: The change affects published files
+        value: ${{ jobs.plan.outputs.deploy }}
       manifest_sha:
         description: SHA-256 of the tested Pages asset manifest
         value: ${{ jobs.browser.outputs.manifest_sha }}
@@ -12,13 +22,96 @@ on:
 permissions:
   contents: read
 
+# Supersede only checks. Deployment has a separate non-cancelling lock.
 concurrency:
-  group: web-tests-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: web-tests-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || github.event_name == 'push' }}
 
 jobs:
+  plan:
+    name: Select checks and verify project manifests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      deploy: ${{ steps.plan.outputs.deploy }}
+      python: ${{ steps.plan.outputs.python }}
+      frontend: ${{ steps.plan.outputs.frontend }}
+      browser: ${{ steps.plan.outputs.browser }}
+      port: ${{ steps.plan.outputs.port }}
+      docs: ${{ steps.plan.outputs.docs }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Check that the previous main revision passed
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          runs="repos/$GITHUB_REPOSITORY/actions/workflows/deploy-pages.yml/runs"
+          if sha=$(gh api "$runs?branch=main&status=success&per_page=1" --jq '.workflow_runs[0].head_sha'); then
+            echo "LAST_SUCCESS=$sha" >> "$GITHUB_ENV"
+          else
+            echo '::warning::Previous run unavailable. Running all checks.'
+          fi
+      - name: Select checks
+        id: plan
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+          WEB_ONLY: ${{ inputs.web_only && !inputs.publish && github.event_name == 'workflow_dispatch' }}
+        run: python3 .github/scripts/ci-plan.py
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: false
+      - name: Validate versions, manifests, schemas and model hashes
+        run: uv run --no-project python scripts/release.py check
+
+  docs:
+    name: Documentation and MCP
+    needs: plan
+    if: needs.plan.outputs.docs == 'true' && needs.plan.outputs.python != 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+          cache-dependency-glob: uv.lock
+      - run: uv run --frozen pytest tests/test_docs_and_mcp.py -v
+
+  frontend:
+    name: Frontend typecheck and tests
+    needs: plan
+    if: needs.plan.outputs.frontend == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+        with:
+          package_json_file: client/package.json
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+          cache-dependency-path: client/pnpm-lock.yaml
+      - run: pnpm --dir client install --frozen-lockfile
+      - run: pnpm --dir client exec tsc --noEmit
+      - run: pnpm --dir client test --testTimeout=15000 --maxWorkers=2
+
   python:
-    name: Python, docs and project manifests
+    name: Python and docs
+    needs: plan
+    if: needs.plan.outputs.python == 'true'
     # The original unit suite includes Windows-only DirectML tests.
     runs-on: windows-2022
     timeout-minutes: 25
@@ -32,7 +125,6 @@ jobs:
         with:
           enable-cache: true
           cache-dependency-glob: uv.lock
-      - run: uv run --no-project python scripts/release.py check
       - run: uv sync --frozen
       - run: uv run --frozen ty check src scripts build
       - run: uv run --frozen ty check src scripts build --warn redundant-condition-strict --warn truthiness-test-of-none-union --exit-zero-on-warning --output-format concise
@@ -47,7 +139,9 @@ jobs:
       - run: uv run --frozen pytest -n auto --dist worksteal --durations=20 -v
 
   browser:
-    name: Browser engine, frontend and Pages
+    name: Browser engine and Pages
+    needs: plan
+    if: needs.plan.outputs.browser == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
@@ -67,10 +161,6 @@ jobs:
           node-version-file: .node-version
           cache: pnpm
           cache-dependency-path: client/pnpm-lock.yaml
-      - uses: astral-sh/setup-uv@v6
-        with:
-          enable-cache: true
-          cache-dependency-glob: uv.lock
       - name: Restore npm downloads
         uses: actions/cache@v5
         with:
@@ -88,7 +178,7 @@ jobs:
           path: |
             port/engine/wasm/engine.js
             port/engine/wasm/engine.wasm
-          key: wasm-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('port/install.sh', 'port/engine/scripts/**', 'port/engine/src/**', 'port/engine/vendor/**') }}
+          key: wasm-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('port/install.sh', 'port/engine/scripts/**', 'port/engine/src/binding.cpp', 'port/engine/src/platform/**', 'port/engine/vendor/**') }}
       - name: Restore Emscripten, headers and OpenCV
         if: steps.engine.outputs.cache-hit != 'true'
         uses: actions/cache@v5
@@ -98,15 +188,40 @@ jobs:
             .local/native/framework-wasm/headers
             .local/native/stage2-framework-engine/deps/opencv-install
           key: opencv-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('port/install.sh', 'port/engine/scripts/build-opencv.sh', 'port/engine/scripts/*.patch') }}
+      - uses: astral-sh/setup-uv@v6
+        if: steps.engine.outputs.cache-hit != 'true'
+        with:
+          enable-cache: false
+      - name: Restore individual C++ objects
+        if: steps.engine.outputs.cache-hit != 'true'
+        uses: actions/cache@v5
+        with:
+          path: .local/ccache
+          key: ccache-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('port/install.sh', 'port/engine/scripts/**') }}-${{ hashFiles('port/engine/src/binding.cpp', 'port/engine/src/platform/**', 'port/engine/vendor/**') }}
+          restore-keys: |
+            ccache-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('port/install.sh', 'port/engine/scripts/**') }}-
       - name: Install locked dependencies
         run: bash port/install.sh ${{ steps.engine.outputs.cache-hit == 'true' && '--reuse-engine' || '' }}
       - name: Compile MaaFramework to WebAssembly
         if: steps.engine.outputs.cache-hit != 'true'
-        run: npm --prefix port/engine run build
-      - name: Typecheck and package browser assets
-        run: pnpm --dir client run build
-      - run: pnpm --dir client test --testTimeout=15000 --maxWorkers=2
-      - run: npm --prefix port test
+        env:
+          CCACHE_DIR: ${{ github.workspace }}/.local/ccache
+          CCACHE_MAXSIZE: 512M
+          CCACHE_COMPILERCHECK: content
+        run: |
+          if command -v ccache || (sudo apt-get update && sudo apt-get install -y ccache); then
+            export MAAPETIT_CCACHE=1
+          else
+            echo '::warning::ccache unavailable. Compiling without it.'
+          fi
+          npm --prefix port/engine run build
+      - name: Package Python and browser assets
+        run: |
+          python3 port/runtime/pack.py
+          node port/build-browser.mjs
+      - name: Test browser engine and adapters
+        if: needs.plan.outputs.port == 'true'
+        run: npm --prefix port test
       - name: Run Chrome against the static site without isolation headers
         run: npm --prefix port run test:pages
       - name: Check distribution size and every packaged file
@@ -117,7 +232,14 @@ jobs:
           sha256sum --quiet --check BUILD-SHA256.txt
           echo "manifest_sha=$(sha256sum BUILD-SHA256.txt | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
       - name: Upload the tested site
-        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        if: inputs.publish && needs.plan.outputs.deploy == 'true' && github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         uses: actions/upload-pages-artifact@v5
         with:
           path: client/dist-browser
+
+  summary:
+    needs: [plan, frontend, python, docs, browser]
+    if: ${{ !cancelled() && !inputs.publish }}
+    permissions:
+      actions: read
+    uses: ./.github/workflows/summary.yml
